@@ -18,6 +18,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: v0.3.2
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -29,6 +31,11 @@ jobs:
         env:
           # 인증서 없이 빌드: Windows는 서명 안 함, macOS는 package.json의 identity "-" 로 임시(ad-hoc) 서명
           CSC_IDENTITY_AUTO_DISCOVERY: ${{ runner.os == 'Windows' && 'false' || 'true' }}
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: Tagged-Windows
+          path: dist/*.exe
       - name: Check Windows standalone startup and pet files after reopening
         if: runner.os == 'Windows'
         shell: pwsh
@@ -52,8 +59,9 @@ jobs:
               Start-Sleep -Seconds 1
             }
             if (!$started) {
-              Get-ChildItem $env:MIKKANG_USER_DATA | Select-Object Name,Length
-              Get-CimInstance Win32_Process -Filter "Name='PeeKit.exe'" | Select-Object ProcessId,ParentProcessId,ExecutablePath
+              Get-ChildItem $env:MIKKANG_USER_DATA | ForEach-Object { Write-Host $_.Name }
+              Get-Process | Where-Object { $_.ProcessName -like 'PeeKit*' } | ForEach-Object { Write-Host $_.Id $_.Path $_.MainWindowTitle }
+              Get-Content $state | Write-Host
               Get-ChildItem $env:MIKKANG_USER_DATA -Filter '*.log' | ForEach-Object { Get-Content $_.FullName -Tail 25 | ForEach-Object { $_.Substring(0,[Math]::Min(600,$_.Length)) } }
               throw 'Standalone app did not finish starting'
             }
