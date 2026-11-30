@@ -41,6 +41,7 @@
       ]
     },
     "sleep": {
+      "effect": "quietSleep",
       "sheet": "sprites/sleep.png",
       "frameWidth": 192,
       "frameHeight": 192,

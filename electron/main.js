@@ -22,6 +22,11 @@ const pet = require('../dist-pet/main/index.cjs');
 
 const ARGS = process.argv.slice(1);
 const DEMO = ARGS.includes('--demo');            // 가짜 바탕화면 배경을 깔아 미리보기 (개발·스크린샷용)
+const usage = require('./usage').createUsage({
+  origin: DEMO ? '' : process.env.PEEKIT_USAGE_ORIGIN || require('./usage-service.json').origin ||
+    process.env.MEMO_AI_ORIGIN || require('./ai-service.json').origin,
+  profile,
+});
 const IS_MAC = process.platform === 'darwin';
 const IS_WIN = process.platform === 'win32';
 
@@ -224,11 +229,15 @@ const overlayOn = (channel, fn) =>
 
 ipcMain.on('state:flush', (event, state) => {
   if (!fromOverlay(event)) { event.returnValue = false; return; }
-  try { store.saveState(state); event.returnValue = true; }
+  try { store.saveState(state); usage.observe(state, false); event.returnValue = true; }
   catch { event.returnValue = false; }
 });
-overlayHandle('state:load', () => store.loadState(), null);
-overlayHandle('state:save', async (_e, s) => { await store.saveStateAsync(s); return true; }, false);
+overlayHandle('state:load', () => {
+  const state = store.loadState();
+  usage.observe(state, true);
+  return state;
+}, null);
+overlayHandle('state:save', async (_e, s) => { if (await store.saveStateAsync(s)) usage.observe(s, false); return true; }, false);
 let memoRegionActive = false;
 overlayOn('win:memo-region', (_event, rects) => {
   if (!IS_WIN || !Array.isArray(rects)) return;
@@ -281,6 +290,7 @@ ipcMain.on('pet:perch', (event, id, anchor) => {
 overlayOn('app:quit', () => app.quit());
 ipcMain.on('settings:apply', (event, s) => {
   if (!s || typeof s !== 'object' || !fromOverlay(event)) return;
+  if (typeof s.petPasteHint === 'boolean') petControls?.setPasteHint(s.petPasteHint);
   if (typeof s.petGuides === 'boolean') {
     petGuides = s.petGuides;
     if (tray && !Array.isArray(s.overviewCards)) buildTrayMenu();
@@ -437,8 +447,8 @@ app.whenReady().then(() => {
     const origin = win.getBounds();
     send('cmd', 'pet-bookmarks', { ...anchor, x: anchor.x - origin.x, y: anchor.y - origin.y });
   }, (id) => send('pet-menu-selected', id),
-  (id) => send('pet-briefing-request', id), (photos) => send('pet-photos', photos),
-  (message) => send('pet-photo-error', message), (target) => send('cmd', target || 'board'), (content) => send('pet-content', content));
+  (id) => send('pet-briefing-request', id), (photos, newMemo) => send('pet-photos', photos, newMemo),
+  (message) => send('pet-photo-error', message), (target) => send('cmd', target || 'board'), (content) => send('pet-content', content), usage.petChanged);
   createOverlay();
   createTray();
   registerShortcuts();

@@ -6,7 +6,7 @@ export type PetMotion = 'fly' | 'wallImpact' | 'wallFall' | 'petBump' | 'land' |
   'frontWalk' | 'backWalk' | 'fireBreath' |
   'pokeLeft' | 'pokeRight' | 'pokeForehead' | 'grabLeft' | 'grabRight' | 'scratch' |
   'shellGift' | 'wallCling' | 'landPrepare' | 'jot' | 'stretch' | 'bow' | 'stalk' | 'groom' |
-  'highFive' | 'highFiveTap' | 'tea' | 'offer' | 'receive';
+  'tea' | 'offer' | 'receive';
 export type PetPersonality = 'relaxed' | 'cautious' | 'curious';
 
 /**
@@ -20,11 +20,12 @@ export interface SpeciesAnimationDef {
   frameWidth: number;
   frameHeight: number;
   frameCount: number;
+  reverse?: boolean;
   fps: number;
   loop: boolean;
   /** Optional motion applied to a single illustration without changing the asset. */
   motion?: 'breathe' | 'quietBreath' | 'waddle' | 'sway' | 'sleep' | 'bounce' | 'wriggle';
-  effect?: 'rest' | 'sleep' | 'happy' | 'held';
+  effect?: 'rest' | 'sleep' | 'quietSleep' | 'happy' | 'held';
   bottomInset?: number;
   pixelArt?: boolean;
   displaySize?: number;

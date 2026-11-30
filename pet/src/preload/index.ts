@@ -10,6 +10,10 @@ import {
 } from '../shared/ipcContract';
 
 const petAPI: PetAPI = {
+  armPaste(active) { return ipcRenderer.invoke(IPC.PASTE_ARM, active); },
+  acceptPaste(token) { return ipcRenderer.invoke(IPC.PASTE_ACCEPT, token); },
+  onPasteKey(callback) { ipcRenderer.on(IPC.PASTE_KEY, (_, token, point) => callback(token, point)); },
+  onPasteHint(callback) { ipcRenderer.on(IPC.PASTE_HINT, (_, enabled, shortcut) => callback(enabled, shortcut)); },
   onFeatureTips(callback) { ipcRenderer.on(IPC.FEATURE_TIPS, (_event, tips, enabled) => callback(tips, enabled)); },
   onVolumeChanged(callback) { ipcRenderer.on(IPC.VOLUME_CHANGED, (_event, percent: number) => callback(percent)); },
   onBookmarkSide(callback) { ipcRenderer.on(IPC.BOOKMARK_SIDE, (_event, side) => callback(side)); },

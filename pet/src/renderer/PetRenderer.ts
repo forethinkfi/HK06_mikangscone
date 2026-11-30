@@ -72,6 +72,23 @@ export class PetRenderer {
     this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
   }
 
+  renderSleepMark(position: Vec2, size: number, now: number) {
+    const ctx = this.ctx;
+    const drift = this.reducedMotion.matches ? 0 : Math.sin(now * 0.0018) * 2;
+    ctx.save();
+    ctx.font = `bold ${Math.max(12, size * 0.2)}px sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#fffdf5';
+    ctx.fillStyle = '#72658b';
+    const x = position.x + size * 0.74;
+    const y = Math.max(size * 0.22, position.y + size * 0.18 + drift);
+    ctx.strokeText('Zzz', x, y);
+    ctx.fillText('Zzz', x, y);
+    ctx.restore();
+  }
+
   renderFishingRig(assets: { handle: string; fish: string }, { handle, tip, fish, angle, scale }: FishingPose) {
     const pole = this.getImage(assets.handle);
     const lure = this.getImage(assets.fish);
@@ -174,21 +191,13 @@ export class PetRenderer {
     }
   }
 
-  render(def: SpeciesAnimationDef, frame: FrameRect, position: Vec2, scale: number, grip?: Vec2, pose?: SpritePose, footprint = 0, mirror = false, opacity = 1, mouth?: SpeakingMouth): void {
-    if (opacity <= 0) return;
-    if (opacity < 1) {
-      this.ctx.save();
-      this.ctx.globalAlpha *= opacity;
-      this.render(def, frame, position, scale, grip, pose, footprint, mirror, 1, mouth);
-      this.ctx.restore();
-      return;
-    }
+  render(def: SpeciesAnimationDef, frame: FrameRect, position: Vec2, scale: number, grip?: Vec2, pose?: SpritePose, footprint = 0, mirror = false, mouth?: SpeakingMouth): void {
     if (mirror) {
       this.ctx.save();
       this.ctx.translate(position.x * 2 + footprint, 0);
       this.ctx.scale(-1, 1);
       const reflectedPose = pose?.wall ? { ...pose, wall: pose.wall === -1 ? 1 as const : -1 as const } : pose;
-      this.render(def, frame, position, scale, grip, reflectedPose, footprint, false, 1, mouth);
+      this.render(def, frame, position, scale, grip, reflectedPose, footprint, false, mouth);
       this.ctx.restore();
       return;
     }

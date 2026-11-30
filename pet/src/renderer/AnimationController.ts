@@ -13,7 +13,7 @@ export class AnimationController {
   private elapsedMs = 0;
   private totalElapsedMs = 0;
 
-  get currentFrameIndex(): number { return this.frameIndex; }
+  get currentFrameIndex(): number { return this.def?.reverse ? this.def.frameCount - 1 - this.frameIndex : this.frameIndex; }
   get playbackElapsedMs(): number { return this.totalElapsedMs; }
 
   /**
@@ -61,10 +61,10 @@ export class AnimationController {
     if (!this.def) return null;
     if (this.def.sourceFrames?.length) {
       const row = this.def.sourceFrames[direction % this.def.sourceFrames.length];
-      return row[this.frameIndex % row.length];
+      return row[this.currentFrameIndex % row.length];
     }
     return {
-      sx: this.frameIndex * this.def.frameWidth,
+      sx: this.currentFrameIndex * this.def.frameWidth,
       sy: 0,
       sw: this.def.frameWidth,
       sh: this.def.frameHeight,

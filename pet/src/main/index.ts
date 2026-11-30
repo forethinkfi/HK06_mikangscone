@@ -1,4 +1,4 @@
-import { app, ipcMain, screen } from 'electron';
+import { app, BrowserWindow, clipboard, globalShortcut, ipcMain, screen } from 'electron';
 import { PetWindowManager } from './petWindow';
 import { registerIpcHandlers, sendSpeciesLoaded } from './ipcHandlers';
 import {
@@ -76,9 +76,10 @@ function watchActiveSpecies(speciesId: string, publish: (scene: SpeciesConfig) =
 }
 
 export function startPet(notifyVisibilityChange: () => void, openBookmarks: (anchor: Rect & { species?: string }) => void, onMenuSelection: (id: string) => void, requestBriefing: (id: string) => void,
-  onPhotos: (photos: DroppedPhoto[]) => void,
+  onPhotos: (photos: DroppedPhoto[], newMemo?: boolean) => void,
   onPhotoError: (message: string) => void,
-  openOverview: (target?: 'recent-note') => void, onContent: (content: { imageUrl: string; text: string }) => void) {
+  openOverview: (target?: 'recent-note') => void, onContent: (content: { imageUrl: string; text: string }) => void,
+  onSpeciesChanged?: () => void) {
   onVisibilityChange = notifyVisibilityChange;
   registerAssetProtocolHandler();
   ensureLocalSpeciesRoot();
@@ -92,6 +93,55 @@ export function startPet(notifyVisibilityChange: () => void, openBookmarks: (anc
   let activeSpecies = process.env.PET_SPECIES_ID ?? appSettings.getSelectedSpeciesId();
   const dismissed = new Set(appSettings.getDismissedSpeciesIds());
   let visibleSpecies = new Set<string>();
+  let pasteHint = true;
+  const shortcut = 'CommandOrControl+V';
+  let armed = false;
+  let serial = 0;
+  let pending = 0;
+  const disarm = () => {
+    if (armed) globalShortcut.unregister(shortcut);
+    armed = false;
+    pending = 0;
+  };
+  const available = () => !window.isDestroyed() && window.isVisible() && (!BrowserWindow.getFocusedWindow() || window.isFocused());
+  const cancelPaste = () => {
+    if (armed && !window.isDestroyed() && !window.webContents.isDestroyed())
+      window.webContents.send(IPC.PASTE_KEY, 0, { x:-1, y:-1 });
+    disarm();
+  };
+  window.on('hide', cancelPaste);
+  window.on('closed', disarm);
+  window.webContents.on('render-process-gone', disarm);
+  window.webContents.on('did-start-loading', disarm);
+  app.on('browser-window-focus', (_, focused) => { if (focused !== window) cancelPaste(); });
+  ipcMain.handle(IPC.PASTE_ARM, (event, active) => {
+    if (window.isDestroyed() || event.sender !== window.webContents) return false;
+    if (!active || !available()) { disarm(); return false; }
+    if (!armed) armed = globalShortcut.register(shortcut, () => {
+      if (!available()) { cancelPaste(); return; }
+      if (pending) return;
+      pending = ++serial;
+      const bounds = window.getContentBounds(), cursor = screen.getCursorScreenPoint();
+      window.webContents.send(IPC.PASTE_KEY, pending, { x:cursor.x - bounds.x, y:cursor.y - bounds.y });
+    });
+    return armed;
+  });
+  ipcMain.handle(IPC.PASTE_ACCEPT, (event, token) => {
+    if (!available() || event.sender !== window.webContents || !pending || token !== pending) return null;
+    disarm();
+    const image = clipboard.readImage();
+    if (!image.isEmpty()) {
+      const png = image.toPNG();
+      if (png.length > MAX_PHOTO_DROP_BYTES) { onPhotoError('사진이 너무 커서 메모에 담을 수 없어요.'); return null; }
+      setTimeout(() => onPhotos([{ name:'클립보드.png', type:'image/png', bytes:Uint8Array.from(png).buffer }], true), 500);
+      return 'photo';
+    }
+    const text = clipboard.readText();
+    if (!text.trim()) { onPhotoError('복사한 사진이나 글이 없어요.'); return null; }
+    setTimeout(() => onContent({ text, imageUrl:'' }), 500);
+    return 'text';
+  });
+  const publishPasteHint = () => window.webContents.send(IPC.PASTE_HINT, pasteHint, process.platform === 'darwin' ? '⌘V' : 'Ctrl+V');
   let guidesEnabled = true;
   let featureTips: import('../shared/ipcContract').FeatureTip[] = [];
   let rendererReady = false;
@@ -107,11 +157,13 @@ export function startPet(notifyVisibilityChange: () => void, openBookmarks: (anc
   };
   const selectPet = (id: string) => {
     const scene = loadCompanionScene(loadSpecies(id));
+    const changed = activeSpecies !== id;
     activeSpecies = id;
     dismissed.delete(id);
     appSettings.setSelectedSpeciesId(id);
     publish(scene);
     watchActiveSpecies(id, publish);
+    if (changed) onSpeciesChanged?.();
   };
   const dismissPet = (id: string) => {
     if (!visibleSpecies.delete(id)) return;
@@ -180,6 +232,7 @@ export function startPet(notifyVisibilityChange: () => void, openBookmarks: (anc
       dismissed.delete(scene.id);
     }
     rendererReady = true;
+    publishPasteHint();
     window.webContents.send(IPC.FEATURE_TIPS, featureTips, guidesEnabled);
     const origin = window.getBounds();
     window.webContents.send(IPC.PERCHED, perchedId, dashboardTarget && { ...dashboardTarget, x: dashboardTarget.x - origin.x, y: dashboardTarget.y - origin.y });
@@ -198,6 +251,10 @@ export function startPet(notifyVisibilityChange: () => void, openBookmarks: (anc
     setPetVisible(true);
   };
   return {
+    setPasteHint(enabled: boolean) {
+      pasteHint = enabled;
+      if (rendererReady && !window.isDestroyed()) publishPasteHint();
+    },
     setFeatureTips(tips: typeof featureTips, enabled = true) {
       guidesEnabled = enabled;
       featureTips = tips;

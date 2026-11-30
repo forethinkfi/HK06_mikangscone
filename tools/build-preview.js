@@ -287,7 +287,7 @@ ${CSS}
 ${DESKTOP}
 <script>${SHIM}</script>
 ${startTheme ? `<script>window.__defaultThemePack = ${JSON.stringify(startTheme)};</script>` : ''}
-${scripts.map((f) => `<script>${R(f)}</script>`).join('\n')}
+${scripts.map((f) => `<script>${f === 'app.js' ? R(f).replace(/tutorial\/[a-z]+\.png/g, file => 'data:image/png;base64,' + fs.readFileSync(path.join(ROOT, 'src', file)).toString('base64')) : R(f)}</script>`).join('\n')}
 `;
 fs.mkdirSync(path.dirname(out), { recursive: true });
 fs.writeFileSync(out, page);
