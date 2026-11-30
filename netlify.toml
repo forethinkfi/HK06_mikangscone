@@ -1,0 +1,16 @@
+# Netlify 배포 설정: 데스크톱 앱과 같은 화면 코드로 만든 웹 미리보기(한 장짜리 HTML)를 올린다.
+# Electron 앱 자체는 웹에 올릴 수 없어서, 설치 없이 써 볼 수 있는 미리보기를 배포한다.
+[build]
+  command = "npm run build:web"
+  publish = "web"
+
+[build.environment]
+  NODE_VERSION = "22"
+  # 미리보기 빌드에는 Electron 실행 파일이 필요 없어서 내려받지 않는다.
+  ELECTRON_SKIP_BINARY_DOWNLOAD = "1"
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "strict-origin-when-cross-origin"
