@@ -18,30 +18,6 @@
 }
 [data-theme-pack="coral"] #stage #dock .shelf-group .tab.sec {
   background:var(--tc); color:var(--ti); border:1px solid #c7958c;
-  border-radius:4px 4px 6px 6px;
-}
-[data-theme-pack="coral"] #stage #dock .shelf-group .sec {
-  --shell-tab-width: max(19px, calc(var(--count-width) + 4px));
-}
-[data-theme-pack="coral"] #stage.side-right #dock .shelf-group .sec[aria-expanded="false"] { margin-left: var(--shell-tab-width); }
-[data-theme-pack="coral"] #stage.side-left #dock .shelf-group .sec[aria-expanded="false"] { margin-right: var(--shell-tab-width); }
-[data-theme-pack="coral"] .section-count {
-  top: 7px;
-  width: var(--shell-tab-width);
-  height: 21px;
-  isolation: isolate;
-  background: transparent;
-  color: var(--ti);
-  font: 600 12px/1.1 var(--f-ui);
-  font-variant-numeric: tabular-nums;
-}
-[data-theme-pack="coral"] .section-count::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: color-mix(in srgb, var(--tc) 75%, white);
-  border-radius: 5px 0 0 5px;
 }
 [data-theme-pack="coral"] .section-count::after {
   content: '';
@@ -61,13 +37,6 @@
   left: 0;
   transform: translateX(-50%) rotate(24deg);
 }
-[data-theme-pack="coral"] .side-right .section-count { right: 100%; }
-[data-theme-pack="coral"] .side-left .section-count { left: 100%; }
-[data-theme-pack="coral"] .side-left .section-count::before { transform: scaleX(-1); }
-[data-theme-pack="coral"] #stage #dock .shelf-group .tab.sub {
-  border-radius:4px 4px 6px 6px; border-bottom:3px solid #d89387;
-}
-
 /* Keep illustrations in their own layout boxes, including narrow section views. */
 :root[data-theme-pack="coral"] {
   --reef-ink:#204d57;

@@ -1,6 +1,10 @@
 import type { SpeciesConfig } from './speciesSchema';
 
 export const IPC = {
+  PASTE_ARM: 'pet:paste-arm',
+  PASTE_KEY: 'pet:paste-key',
+  PASTE_HINT: 'pet:paste-hint',
+  PASTE_ACCEPT: 'pet:paste-accept',
   FEATURE_TIPS: 'scene:featureTips',
   RENDERER_READY: 'scene:ready',
   SET_CLICK_THROUGH: 'pet:setClickThrough',
@@ -69,6 +73,10 @@ export interface IncrementStatPayload {
 export interface FeatureTip { id: string; instruction: string }
 
 export interface PetAPI {
+  armPaste(active: boolean): Promise<boolean>;
+  acceptPaste(token: number): Promise<'photo' | 'text' | null>;
+  onPasteKey(callback: (token: number, point: { x: number; y: number }) => void): void;
+  onPasteHint(callback: (enabled: boolean, shortcut: string) => void): void;
   onFeatureTips(callback: (tips: FeatureTip[], enabled: boolean) => void): void;
   noteChatter(id: string): Promise<string>;
   ready(): void;

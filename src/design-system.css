@@ -329,7 +329,7 @@
   cursor: pointer;
 }
 .overview-trash span { margin-left: auto; }
-@media (min-width: 800px) {
+@container overview (min-width: 800px) {
 .overview-grid:has(> [data-widget-card="assistant"] + [data-widget-card="schedule"] + [data-widget-card="memos"] + [data-widget-card="ai"] + [data-widget-card="trash"]) > :is([data-widget-card="schedule"], [data-widget-card="memos"]) {
   grid-row: span 3;
 }
@@ -341,10 +341,10 @@
   grid-row: span 2;
 }
 }
-@media (max-width: 799px) {
+@container overview (max-width: 799px) {
   .overview-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-@media (max-width: 560px) {
+@container overview (max-width: 560px) {
   .overview-grid { grid-template-columns: minmax(0, 1fr); }
   .overview-toolbar { flex-wrap: wrap; height: auto; }
 }
@@ -725,7 +725,7 @@
 #overview-result-count:not(:empty) { display: block; margin-block: 6px; }
 .overview-library-tools { flex-wrap: wrap; }
 .overview-library-tools #overview-search { flex: 1 1 120px; }
-@media (min-width: 800px) {
+@container overview (min-width: 800px) {
   .overview-grid:has(> [data-widget-card="assistant"] + [data-widget-card="schedule"] + [data-widget-card="memos"]) {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.55fr);
   }

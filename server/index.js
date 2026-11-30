@@ -51,12 +51,17 @@ function rateLimiter(limit = 30, windowMs = 60_000, now = Date.now) {
 }
 function service(ledger, key, provider = fetch, allowOpenRoute = rateLimiter()) {
   const weather = weatherService(process.env.KMA_SERVICE_KEY, provider);
+  const allowUsage = rateLimiter(120);
   return http.createServer(async (req, res) => {
     function send(status, data) {
       res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify(data));
     }
     try {
+      if (req.method === 'POST' && req.url === '/usage') {
+        if (!allowUsage(req)) return send(429, { ok: false });
+        return await require('./usage').usageRoute(req, send, provider);
+      }
       const open = req.url.startsWith('/calendar/') || (req.method === 'GET' && req.url.startsWith('/weather?'));
       if (open && !allowOpenRoute(req)) throw invalid(429, '요청이 너무 많아요. 잠시 뒤 다시 시도해 주세요.');
       if (req.url.startsWith('/calendar/')) return await calendarRoute(req, send, provider);

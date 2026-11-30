@@ -47,7 +47,8 @@
     function photoElement(src) {
       return h('img', { src, 'data-photo': '', alt: '첨부 사진', tabindex: '0', draggable: 'false' });
     }
-    const sync = () => {
+    const sync = (event) => {
+      const previous = { text: note.text, basicText: note.basicText, basicHtml: note.basicHtml, photos: note.photos };
       note.photos = photos().map((img, i) => {
         img.dataset.photo = String(i);
         return img.getAttribute('src');
@@ -58,7 +59,7 @@
       note.basicHtml = cleanHtml(copy.innerHTML);
       note.basicText = note.text;
       el.classList.toggle('is-empty', !note.text.trim() && !note.photos.length);
-      onChange();
+      onChange(event, previous);
     };
     const el = h('div', {
       class: 'body basic-editor',
@@ -93,7 +94,11 @@
       onpaste: (e) => { // @pet-tip memo:paste-image 복사한 사진이나 캡처를 붙이려면 메모 본문에 커서를 두고 붙여넣어
         const images = [...(e.clipboardData?.files ?? [])];
         e.preventDefault();
-        if (!onImages(images)) document.execCommand('insertText', false, e.clipboardData.getData('text/plain'));
+        if (!onImages(images)) {
+          const text = e.clipboardData.getData('text/plain');
+          if (text.trim() && !note.text.trim() && !note.photos.length && !note.title && !note.keyword) note.fromCopiedText = true;
+          document.execCommand('insertText', false, text);
+        }
       },
     });
     if (note.basicText === note.text && typeof note.basicHtml === 'string') {

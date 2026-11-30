@@ -92,7 +92,12 @@ function saveStateAsync(state) {
     const tmp = tmpName();
     await fsp.writeFile(file(tmp), text);
     // 이 확인과 교체 사이에는 다른 코드가 끼어들 수 없다 (동기 실행).
-    if (mine === generation) finishWrite(tmp); else await fsp.rm(file(tmp), { force: true });
+    if (mine !== generation) {
+      await fsp.rm(file(tmp), { force: true });
+      return false;
+    }
+    finishWrite(tmp);
+    return true;
   };
   const task = queue.then(run);
   queue = task.catch(() => {});

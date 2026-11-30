@@ -179,8 +179,8 @@ function clipSVG(c, left = 0) {
 const DEFAULTS = {
   character: C.defaultId, petName: '', customChar: '', side: 'right',
   modeOverride: 'auto', peek: true, peekDelay: 1000,
-  autoOrganize: true, preDeadline: 60, preNormal: 10, morningBrief: true, petScheduleBrief: true, petNoteChatter: 'local', petGuides: true,
-  launchAtLogin: true, weatherCity: '서울', themePack: window.__defaultThemePack || 'basic',
+  autoOrganize: true, preDeadline: 60, preNormal: 10, morningBrief: true, petScheduleBrief: true, petNoteChatter: 'local', petGuides: true, petPasteHint: true,
+  usageStats: false, launchAtLogin: true, weatherCity: '서울', themePack: window.__defaultThemePack || 'basic',
   letterDay: 5, letterTime: '17:00', petSize: 72, petVolume: 90, noteFontSize: 15, proPreview: false,
 };
 let S = null, saveT = 0;
@@ -288,7 +288,7 @@ let memoRegionFrame = 0, lastMemoRegion = '';
 function syncMemoRegion() {
   if (info.platform !== 'win32' || info.demo || !api.setMemoRegion) return;
   const rects = [];
-  if (openId && !modalOpen) {
+  if (openId && !modalOpen && !$('#peekit-guide')) {
     for (const el of document.querySelectorAll(HIT + ',.sheet.open .clip,.sheet.open .backing,.sheet.open .bar,.sheet.open .card,.sheet.open .pal:not([hidden]),.sheet.open .memo-tape,.sheet.open .memo-tape-end,.sheet.open .orn')) {
       if (!el.checkVisibility({visibilityProperty:true})) continue;
       const r = el.getBoundingClientRect();
@@ -312,6 +312,7 @@ function syncMemoRegion() {
 }
 function updateHit() {
   if (!memoRegionFrame || !openId || modalOpen) syncMemoRegion();
+  if ($('#peekit-guide')) { setInter(true); return; }
   if ((modalOpen && modalKind !== 'board') || dragging || memoPointer !== null || memoNativeDrag) { setInter(true); return; }
   if (cursor.x < 0) { setInter(false); return; }
   const el = document.elementFromPoint(cursor.x, cursor.y);
@@ -375,7 +376,7 @@ function renderTabs() {
     const list = notesIn(x.id).sort((a,b)=>editedAt(b)-editedAt(a)), c = secColor(x), exp = openSec === x.id;
     const tab = h('button', { class: 'tab sec' + (exp ? ' exp' : '') + (list.some((n) => n.ring) ? ' ring' : ''), type: 'button', 'data-sec': x.id, 'aria-expanded': String(exp), title: `${x.originalName || x.name} · 메모 ${list.length}개 (눌러서 ${exp ? '접기' : '펼치기'})`, style: `--tc:${c.bg};--ti:${c.ink};--count-width:${Math.max(14, 6 + String(list.length).length * 7)}px`, onclick: () => toggleSection(x.id) },
       h('span', { class: 'k' }, h('span', { class: 'sname' }, x.name)),
-      h('span', { class: 'section-count' }, list.length || themePack()?.id === 'coral' ? String(list.length) : ''));
+      h('span', { class: 'section-count' }, String(list.length)));
     bindImageDrop(tab, () => null, () => newNote(false, x.id)); // @pet-tip section:photo 사진으로 새 메모를 만들려면 사진 파일을 원하는 섹션 책갈피 위에 놓아
     const group = h('div',{class:'shelf-group'});
     dock.append(group); group.append(tab);
@@ -769,7 +770,20 @@ function renderCard(n) {
     void addPhotos(n, images);
     return true;
   };
-  const editor = window.BasicNote.editor(n, h, { onChange: () => { n.updatedAt=Date.now(); paintPaper(paperOf(n)); save(); }, onBlur, onImages, onView: (i) => openViewer(n, i) });
+  const editor = window.BasicNote.editor(n, h, { onChange: (event, previous) => {
+    n.updatedAt = Date.now();
+    // Older text drops have a received timestamp and a generated keyword.
+    const copied = n.fromCopiedText ?? (n.receivedAt && n.keyword && !previous.photos.length);
+    if (copied && event && !event.isComposing && !n.text.trim() && !n.photos.length &&
+        (previous.text.trim() || previous.photos.length) && !n.stickers.length && !n.events.length &&
+        !(n.kwManual && memoTitle(n).trim()) && !pendingPhotos.has(n)) {
+      // Keep the last editor contents in the trash so Restore also restores the text.
+      Object.assign(n, previous);
+      trashNote(n);
+      return;
+    }
+    paintPaper(paperOf(n)); save();
+  }, onBlur, onImages, onView: (i) => openViewer(n, i) });
   activeNoteEditor = editor;
   const body = editor.el;
   const fontSizes = [12, 14, 15, 16, 18, 20, 24, 28, 32];
@@ -1025,8 +1039,8 @@ function openRecentMemo() {
   if (note) openNote(note.id);
   else toast({title:'아직 열 메모가 없어요.', body:'글이나 사진을 건네면 여기서 다시 열 수 있어요.', ttl:4000});
 }
-async function openPhotoNote(files) {
-  const existing = openId && byId(openId);
+async function openPhotoNote(files, newMemo = false) {
+  const existing = !newMemo && openId && byId(openId);
   if (existing) {
     if (viewerKeys) closeViewer();
     else if (modalKind === 'settings') closeSettings();
@@ -1071,6 +1085,7 @@ async function feedContent({ text, imageUrl }) {
   if (viewerKeys) closeViewer();
   else if (modalKind === 'settings') closeSettings();
   const note = blankNote(); note.text = text;
+  note.fromCopiedText = true;
   note.keyword = P.guessKeyword(text, '');
   note.receivedAt = Date.now();
   S.notes.unshift(note); openNote(note.id);
@@ -1297,6 +1312,41 @@ function tick() {
   void announcePetSchedule(now);
   if (dirty) { save(); renderTabs(); refreshAgenda(); }
 }
+function openTutorial() {
+  if ($('#peekit-guide')) return;
+  const mod = info.platform === 'darwin' ? '⌘' : 'Ctrl';
+  const steps = [
+    ...(api.petControls ? [['책갈피 열기', 'tutorial/shelf.png', '문어 옆에 마우스 오른쪽 버튼이 강조되고 옆에 책갈피가 펼쳐진 모습', '바탕화면 펫을 우클릭하면 책갈피가 열려요.']] : []),
+    ['첫 메모 쓰기', 'tutorial/write.png', '책갈피의 플러스 버튼과 회의 자료 준비라고 적은 메모', '책갈피의 +를 눌러 쓰고, ' + mod + '+Enter로 접으세요.'],
+    ...(api.petControls ? [['복사한 내용을 펫에게 건네기', 'tutorial/paste.png', '받을 준비를 한 문어와 복사한 글이 담긴 메모', '글이나 사진을 복사하고 펫 위에서 잠깐 기다린 뒤 ' + mod + '+V를 누르세요.']] : []),
+    ['책갈피에서 다시 열기', 'tutorial/reopen.png', '업무 섹션 옆에 펼쳐진 회의자료 책갈피와 해당 메모', '큰 책갈피를 펼치고, 읽고 싶은 메모의 작은 책갈피를 누르세요.'],
+    ['메모 찾고 일정 확인하기', 'tutorial/find.png', '회의를 입력한 검색창과 날짜별로 일정을 고르는 주간 달력', '전체보기에서 단어로 메모를 찾거나, 달력의 날짜를 눌러 일정을 보세요.'],
+  ];
+  let page = 0;
+  const progress = h('small');
+  const title = h('h2', { id:'guide-step', tabindex:'-1' });
+  const instruction = h('p');
+  const illustration = h('img', { class:'guide-illustration', width:580, height:220 });
+  const back = h('button', { type:'button', class:'btn', onclick:() => show(page - 1) }, '이전');
+  const next = h('button', { type:'button', class:'btn', onclick:() => page === steps.length - 1 ? dialog.close() : show(page + 1) });
+  const dialog = h('dialog', { id:'peekit-guide', 'aria-label':'PeeKit 사용법' },
+    h('header', {}, progress, h('button', { type:'button', class:'btn', onclick:() => dialog.close() }, '닫기')),
+    title, illustration, instruction, h('footer', {}, back, next));
+  function show(index) {
+    page = index;
+    progress.textContent = 'PeeKit 사용법 · ' + (page + 1) + ' / ' + steps.length;
+    [title.textContent, illustration.src, illustration.alt, instruction.textContent] = steps[page];
+    back.disabled = page === 0;
+    next.textContent = page === steps.length - 1 ? '완료' : '다음';
+    title.focus();
+  }
+  dialog.addEventListener('keydown', event => event.stopPropagation());
+  dialog.addEventListener('close', () => { dialog.remove(); updateHit(); });
+  document.body.append(dialog);
+  dialog.showModal();
+  show(0); updateHit(); api.focus();
+}
+
 /* 처음 실행: 펫이 사용법을 한 번 말해 준다. */
 function welcomeFirstRun() {
   const speaker = activePetId || petIdFor(S.settings.character) || S.settings.character;
@@ -1850,7 +1900,7 @@ async function openSettings() {
       render();
     }
   };
-  const settingLabels = { side: '책갈피 위치', modeOverride: '표시 방식', peek: '가장자리 미리보기', peekDelay: '미리보기 속도', petSize: '펫 크기', petVolume: '펫 효과음', noteFontSize: '메모 글자 크기', proPreview: 'Pro 미리보기', autoOrganize: '메모를 접으면 자동 정리', preDeadline: '마감 미리 알림', preNormal: '일정 미리 알림', morningBrief: '아침 브리핑', petScheduleBrief: '펫 일정 안내', petNoteChatter: '메모 이야기', petGuides: '펫 기능 설명', launchAtLogin: '컴퓨터 켤 때 실행' };
+  const settingLabels = { usageStats: '사용 통계 공유', side: '책갈피 위치', modeOverride: '표시 방식', peek: '가장자리 미리보기', peekDelay: '미리보기 속도', petSize: '펫 크기', petVolume: '펫 효과음', noteFontSize: '메모 글자 크기', proPreview: 'Pro 미리보기', autoOrganize: '메모를 접으면 자동 정리', preDeadline: '마감 미리 알림', preNormal: '일정 미리 알림', morningBrief: '아침 브리핑', petScheduleBrief: '펫 일정 안내', petNoteChatter: '메모 이야기', petGuides: '펫 기능 설명', petPasteHint: '펫 위 붙여넣기 안내', launchAtLogin: '컴퓨터 켤 때 실행' };
   const settingControl = (key, opts, after) => {
     const label = settingLabels[key];
     const update = value => { st[key] = value; save(); after?.(); };
@@ -1895,7 +1945,7 @@ async function openSettings() {
     if (characterBusy) return;
     for (const key of [...Object.keys(settingLabels), 'petName', 'weatherCity', 'letterDay', 'letterTime']) st[key] = DEFAULTS[key];
     dockFolded = false;
-    applyNoteFont(); api.applySettings({ ...memoFeatureSettings(), petGuides: st.petGuides, petSize: st.petSize, petVolume: st.petVolume, launchAtLogin: st.launchAtLogin, modeOverride: st.modeOverride, proPreview: st.proPreview });
+    applyNoteFont(); api.applySettings({ ...memoFeatureSettings(), petPasteHint: st.petPasteHint, petGuides: st.petGuides, petSize: st.petSize, petVolume: st.petVolume, launchAtLogin: st.launchAtLogin, modeOverride: st.modeOverride, proPreview: st.proPreview });
     applySide(); applyMode(); queuePerch();
     renderTabs();
     refreshOpenCards();
@@ -1980,7 +2030,7 @@ async function openSettings() {
     const panelScroll = m.querySelector('.panel')?.scrollTop || 0;
     const panel = h('div', { class: 'panel settings-panel', role: 'dialog', 'aria-label': '설정' },
       h('header', { class: 'settings-head' }, h('h3', {}, '설정'), h('button', { class: 'btn', type: 'button', disabled: characterBusy, onclick: confirmReset }, '기본값으로'), h('button', { class: 'btn icon', type: 'button', 'aria-label': '닫기', onclick: returnToDashboard, html: ico('x', 16) })),
-      h('p', { class: 'note settings-intro' }, '추천 기본값이 맞춰져 있어요. 필요한 것만 바꾸세요.'),
+      h('button', { class:'btn', type:'button', onclick:openTutorial }, 'PeeKit 사용법'),
       h('h4', {}, 'AI 비서 · 데스크톱 펫'),
       h('div', { class: 'chars' },
         C.ORDER.map((id) => h('button', { type: 'button', disabled: characterBusy, 'aria-pressed': String(st.character === id), onclick: () => chooseCharacter(id) },
@@ -2001,6 +2051,7 @@ async function openSettings() {
       h('div', { class: 'row' }, h('label', {}, '미리보기 속도'), settingControl('peekDelay', [[200, '0.2초'], [600, '0.6초'], [1000, '1초 (기본)']])),
       h('div', { class: 'row' }, h('label', {}, '펫 크기'), settingControl('petSize', [56, 64, 72, 80, 88, 96, 112, 128].map((size) => [size, size + 'px']), () => { applyNoteFont(); api.applySettings({ petSize: st.petSize }); queuePerch(); })),
       h('div', { class: 'row' }, h('label', {}, '펫 효과음'), settingControl('petVolume', Array.from({ length: 101 }, (_, value) => [value, value === 0 ? '음소거' : value + '%']), () => api.applySettings({ petVolume: st.petVolume }))),
+      h('div', { class: 'row' }, h('label', {}, '펫 위 붙여넣기 안내'), settingControl('petPasteHint', [[true, '켜기'], [false, '끄기']], () => api.applySettings({ petPasteHint: st.petPasteHint }))),
       h('div', { class: 'row' }, h('label', { style: 'min-width:96px' }, '펫 기능 설명'), settingControl('petGuides', [[true, '켜기'], [false, '끄기']], () => api.applySettings({ petGuides: st.petGuides }))),
       h('div', { class: 'row' }, h('label', {}, '메모 글자 크기'), settingControl('noteFontSize', [12, 14, 15, 16, 18, 20, 24].map(size => [size, size + 'px']), applyNoteFont)),
       api.petVisible ? h('div', { class: 'row' }, h('label', {}, '움직이는 데스크톱 펫'),
@@ -2064,11 +2115,13 @@ async function openSettings() {
         keyRow('anthropic', 'Claude API 키', 'sk-ant-로 시작하는 키 붙여넣기', '메모 정리·사진 속 일정 읽기·부탁하기에 써요. 없으면 기본 규칙으로 정리해요.'),
         h('p', { class: 'note' }, keys.direct ? '직접 테스트에서는 운영 서버의 사용자별 월 한도가 적용되지 않아요.' : '키를 저장하면 연결을 확인해요.')],
       h('h4', {}, '기타'),
+      !info.demo && h('div', { class: 'row' }, h('label', {}, '사용 통계 공유'), settingControl('usageStats', [[true, '켜기'], [false, '끄기']])),
+      !info.demo && h('p', { class: 'note' }, '켜면 임의의 설치 ID로 앱 실행, 새 메모 작성, 펫 변경 횟수를 Google Analytics에 보내요. 메모 내용과 사진은 보내지 않아요.'),
       h('div', { class: 'row' }, h('label', { style: 'min-width:96px' }, '컴퓨터 켤 때 실행'), settingControl('launchAtLogin', [[true, '켜기'], [false, '끄기']], () => api.applySettings({ launchAtLogin: st.launchAtLogin }))),
       h('div', { class: 'row' },
         h('button', { class: 'btn', type: 'button', onclick: () => api.openData() }, '데이터 폴더 열기'),
         h('button', { class: 'btn', type: 'button', onclick: () => api.quit() }, '앱 종료')),
-      h('p', { class: 'note' }, '단축키: Ctrl/⌘ + Shift + M 책갈피 펼치기'));
+      h('p', { class: 'note' }, 'Ctrl/⌘ + Shift + M으로 책갈피를 펼치고, 메모에서 Ctrl/⌘ + Enter로 작성을 마치고 접어요.'));
     m.replaceChildren(panel);
     panel.scrollTop = panelScroll;
   }
@@ -2509,10 +2562,10 @@ function overviewSchedule() {
   };
   const days = Array.from({length:cells}, (_,offset) => {
     const day = addDays(monday,offset);
-    if (monthly && day.getMonth() !== date.getMonth()) return h('span', {'aria-hidden':'true'});
+    if (monthly && day < first) return h('span', {'aria-hidden':'true'});
     const marked = allEvents.some(({e}) => !e.done && P.occursOn(e,day));
     return h('button', {
-      class: 'upcoming-day', type: 'button', 'aria-pressed': String(day.getTime() === date.getTime()),
+      class: 'upcoming-day' + (monthly && day > last ? ' next-month-day' : ''), type: 'button', 'aria-pressed': String(day.getTime() === date.getTime()),
       'aria-current': day.getTime() === today.getTime() ? 'date' : null,
       'aria-label': `${fmtDate(day)}${marked ? ', 일정 있음' : ''}`,
       onclick: () => {
@@ -2670,8 +2723,9 @@ function renderBoard() {
     quick.value = S.overviewDraft.text || '';
     quickSection.value = secById(S.overviewDraft.section) ? S.overviewDraft.section : '';
   }
-  quick.oninput = quickSection.onchange = () => {
-    S.overviewDraft = {text:quick.value, section:quickSection.value}; save();
+  quick.oninput = quickSection.onchange = (event) => {
+    const fromCopiedText = !!quick.value.trim() && (event.inputType === 'insertFromPaste' || !!S.overviewDraft?.fromCopiedText);
+    S.overviewDraft = {text:quick.value, section:quickSection.value, fromCopiedText}; save();
   };
   const weatherValue = h('dd', {}, '—');
   const weatherSource = h('small', {class:'weather-source', hidden:true});
@@ -2708,6 +2762,7 @@ function renderBoard() {
         if (!text) return;
         const note = blankNote(quickSection.value);
         note.text = text;
+        if (S.overviewDraft?.fromCopiedText) note.fromCopiedText = true;
         delete S.overviewDraft;
         S.notes.unshift(note);
         openNote(note.id);
@@ -2757,7 +2812,7 @@ function renderBoard() {
     overviewEditing ? overviewLayoutEditor(layout) : null,
     visible.map(({ id }) => h('div', { class: 'overview-slot', 'data-widget-card': id }, cards[id])),
     !visible.length && !overviewEditing ? h('p', { class: 'overview-card overview-muted' }, '위젯 편집에서 표시할 항목을 고를 수 있어요.') : null);
-  const panel = h('div', { class: 'mikkang-overview', role: 'region', 'aria-label': '전체보기' },
+  const panel = h('div', { class: 'mikkang-overview overview-board', role: 'region', 'aria-label': '전체보기' },
     h('header', { class: 'overview-toolbar' },
       h('h1', {}, '전체보기'), h('button',{class:'btn weekly-inbox',type:'button',onclick:openLetters}, S.letters.some(l=>!l.read) ? '✉ 새 편지' : '✉ 편지함'), h('time', { datetime: P.isoLocal(today).slice(0, 10) }, fmtDate(today)),
 
@@ -2766,6 +2821,7 @@ function renderBoard() {
         renderBoard();
         $('.overview-edit')?.focus({ preventScroll: true });
       } }, iel('edit', 14), overviewEditing ? '편집 완료' : '위젯 편집'),
+      h('button', { class:'btn', type:'button', onclick:openTutorial }, '사용법'),
       h('button', { class: 'overview-icon', type: 'button', 'aria-label': '설정', onclick: openSettings }, iel('gear', 16)),
       h('button', { class: 'overview-icon overview-close', type: 'button', 'aria-label': '위젯 접기', onclick: closeBoard }, iel('x', 16))),
     grid);
@@ -3069,9 +3125,9 @@ function bindGlobal() {
     else void feedContent(window.MemoDrop.content(e.dataTransfer));
   }, true);
   api.onPetContent?.(feedContent);
-  api.onPetPhotos?.((photos) => {
+  api.onPetPhotos?.((photos, newMemo) => {
     const files = photos.map(({ bytes, name, type }) => new File([bytes], name, { type }));
-    void openPhotoNote(files);
+    void openPhotoNote(files, newMemo);
   });
   api.onPetPhotoError?.((message) => toast({ title: message, ttl: 3000 }));
   document.addEventListener('drop', async (e) => {
@@ -3106,6 +3162,14 @@ function bindGlobal() {
     else if (cmd.startsWith('mode:')) { S.settings.modeOverride = cmd.slice(5); dockFolded = false; forcedMode = null; save(); applyMode(); }
   });
   document.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && (e.ctrlKey !== e.metaKey) && !e.shiftKey && !e.altKey &&
+        !e.defaultPrevented && !e.isComposing && e.keyCode !== 229) {
+      if (!modalOpen && openId && e.target.closest?.('#sheet.open .basic-editor, #sheet.open .kw, #sheet.open .basic-note-caption')) {
+        e.preventDefault();
+        if (!e.repeat) closeNote();
+        return;
+      }
+    }
     if (e.key !== 'Escape') return;
     if (modalOpen) { if (viewerKeys) closeViewer(); else if (modalKind === 'board') closeBoard(); else returnToDashboard(); return; } // @pet-tip settings:escape 설정에서 대시보드로 돌아가려면 Esc를 눌러
     const p = $('.pal:not([hidden])'); if (p) { p.hidden = true; return; }
@@ -3140,7 +3204,7 @@ async function boot() {
   keys = await api.keyStatus().catch(() => keys);
   if (!Number.isInteger(S.settings.petVolume) || S.settings.petVolume < 0 || S.settings.petVolume > 100) S.settings.petVolume = DEFAULTS.petVolume;
   if (![56, 64, 72, 80, 88, 96, 112, 128].includes(S.settings.petSize)) S.settings.petSize = 72;
-  api.applySettings({ ...memoFeatureSettings(), petGuides: S.settings.petGuides, petSize: S.settings.petSize, petVolume: S.settings.petVolume, launchAtLogin: S.settings.launchAtLogin, modeOverride: S.settings.modeOverride, proPreview: S.settings.proPreview });
+  api.applySettings({ ...memoFeatureSettings(), petPasteHint: S.settings.petPasteHint, petGuides: S.settings.petGuides, petSize: S.settings.petSize, petVolume: S.settings.petVolume, launchAtLogin: S.settings.launchAtLogin, modeOverride: S.settings.modeOverride, proPreview: S.settings.proPreview });
   applyNoteFont();
   const today = new Date();
   document.documentElement.classList.toggle('memoring-holiday', today.getMonth() === 11 && [24, 25].includes(today.getDate()));
@@ -3155,7 +3219,10 @@ async function boot() {
     if (state?.present && species && activePetId !== species) await refreshPetControls('show', species);
   }
   save();
-  if (firstRun) welcomeFirstRun();
+  if (firstRun || info.args?.includes('--tutorial')) {
+    openTutorial();
+    if (firstRun) $('#peekit-guide').addEventListener('close', welcomeFirstRun, { once:true });
+  }
   tick(); setInterval(tick, 5000);
   // 디버그/스크린샷용 훅
   window.__mk = { selectCharacter, paperOf, S: () => S, openNote, newNote, toggleDock, openPeek, openSettings, toggleAgenda, say, closeAll, askAssistant, setMood, applyMode, openBoard, closeBoard, toggleSection, toggleMenu, setCtx: (c) => { ctx = c; applyMode(); } };

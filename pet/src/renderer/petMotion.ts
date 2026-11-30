@@ -150,7 +150,7 @@ const durations: Record<PetMotion, number> = {
   land: 170, ouch: 640, recover: 430,
   wake: 740, doze: 1150, curious: 880,
   shellGift: 1000, jot: 770, stretch: 1050, bow: 960,
-  stalk: 300, groom: 840, highFive: 2300, highFiveTap: 550, tea: 2500,
+  stalk: 300, groom: 840, tea: 2500,
   offer: Infinity, receive: 700,
   peek: 640, slip: 430, look: 460, startle: 320, meet: 660,
   jump: Infinity, climb: Infinity,
@@ -209,7 +209,6 @@ export function poseFor(cue: MotionCue, now: number, species: SpeciesConfig): Sp
     case 'offer': return species.id === 'mono-cat' ? pose :
       { ...pose, tilt: side * .065 * Math.min(1, age / 150), scaleY: 1 + .025 * Math.sin(age / 280) };
     case 'receive': return { ...pose, scaleX: 1 + .075 * pulse, scaleY: 1 - .12 * pulse, tilt: side * .045 * Math.sin(2 * Math.PI * p) };
-    case 'highFiveTap': return { ...pose, lift: 8 * pulse, tilt: -side * .08 * pulse };
     case 'tea': return { ...pose, tilt: side * .08 * pulse, scaleY: 1 - .065 * pulse };
     case 'jot': return { ...pose, tilt: side * pulse * (0.07 + 0.08 * Math.sin(4 * Math.PI * p)), scaleY: 1 - 0.035 * pulse };
     case 'stretch': return { ...pose, scaleX: 1 - 0.08 * pulse, scaleY: 1 + 0.14 * pulse };
@@ -226,7 +225,7 @@ export function poseFor(cue: MotionCue, now: number, species: SpeciesConfig): Sp
     case 'recover': return { ...pose, tilt: Math.sin(p * Math.PI * (personality === 'relaxed' ? 6 : 3)) * pulse * 0.17 };
     case 'wake': return { ...pose, scaleY: 1 + pulse * 0.065, scaleX: 1 - pulse * 0.025, tilt: Math.sin(p * Math.PI * 2) * 0.04 };
     case 'doze':
-      if (species.id === 'vintage-teddy') return pose;
+      if (species.id === 'vintage-teddy' || species.id === 'pastel-octopus' || species.animations.sleep?.effect === 'quietSleep') return pose;
       return { ...pose, tilt: side * Math.sin(p * Math.PI * 2) ** 2 * 0.055, scaleY: 1 - 0.045 * pulse };
     case 'curious': return { ...pose, tilt: side * pulse * 0.18, scaleY: 1 - pulse * 0.05 };
     case 'peek': return { ...pose, wall: side, tilt: side * pulse * 0.21, scaleY: 1 - pulse * 0.1 };
