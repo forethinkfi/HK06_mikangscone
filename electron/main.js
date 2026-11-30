@@ -70,6 +70,13 @@ function createOverlay() {
     win.setAlwaysOnTop(true, 'pop-up-menu');
   }
   win.setIgnoreMouseEvents(true, { forward: true });
+  if(process.env.MIKKANG_USER_DATA) {
+    const trace = msg => require('fs').appendFileSync(path.join(profile,'trace.log'),msg+'\n');
+    win.webContents.on('did-finish-load',()=>trace('LOADED '+win.webContents.getURL()));
+    win.webContents.on('console-message',e=>trace(String(e.message).slice(0,450)));
+    ipcMain.on('win:interactive',e=>trace('frame '+e.senderFrame?.url+' wanted '+OVERLAY_URL));
+    ipcMain.on('settings:apply',e=>trace('apply '+fromOverlay(e)));
+  }
   win.loadFile(path.join(__dirname, '..', 'src', 'index.html'), { query: { demo: DEMO ? '1' : '' } });
   win.once('ready-to-show', () => { win.showInactive(); placeOverlay(); });
   win.on('blur', () => send('win-blur'));

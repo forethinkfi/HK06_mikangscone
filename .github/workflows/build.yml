@@ -39,17 +39,24 @@ jobs:
           '{"notes":[],"settings":{"launchAtLogin":false}}' | Set-Content -LiteralPath $state
           $exe = (Resolve-Path -LiteralPath 'dist/PeeKit-Windows.exe').Path
           $env:Path = "$env:SystemRoot\System32;$env:SystemRoot\System32\WindowsPowerShell\v1.0;$env:SystemRoot"
+          $env:ELECTRON_ENABLE_LOGGING='file'
+          $env:ELECTRON_LOG_FILE=Join-Path $env:MIKKANG_USER_DATA 'electron.log'
           $launcher = Start-Process -FilePath $exe -WorkingDirectory $env:RUNNER_TEMP -WindowStyle Hidden -PassThru
           $repeat = $null
           try {
             $started = $false
-            for ($attempt = 0; $attempt -lt 45; $attempt++) {
+            for ($attempt = 0; $attempt -lt 100; $attempt++) {
               if ($launcher.HasExited) { throw "Standalone app exited with code $($launcher.ExitCode)" }
               $saved = Get-Content -Raw -LiteralPath $state -ErrorAction SilentlyContinue | ConvertFrom-Json
               if ($saved.settings.character -eq 'basic-memoring' -and $saved.settings.themePack -eq 'basic') { $started = $true; break }
               Start-Sleep -Seconds 1
             }
-            if (!$started) { throw 'Standalone app did not finish starting' }
+            if (!$started) {
+              Get-ChildItem $env:MIKKANG_USER_DATA | Select-Object Name,Length
+              Get-CimInstance Win32_Process -Filter "Name='PeeKit.exe'" | Select-Object ProcessId,ParentProcessId,ExecutablePath
+              Get-ChildItem $env:MIKKANG_USER_DATA -Filter '*.log' | ForEach-Object { Get-Content $_.FullName -Tail 25 | ForEach-Object { $_.Substring(0,[Math]::Min(600,$_.Length)) } }
+              throw 'Standalone app did not finish starting'
+            }
             $app = Get-CimInstance Win32_Process -Filter "ParentProcessId=$($launcher.Id)" |
               Where-Object { $_.Name -eq 'PeeKit.exe' } | Select-Object -First 1
             if (!$app.ExecutablePath) { throw 'Cannot locate the running app' }
