@@ -704,6 +704,9 @@
   overscroll-behavior: contain;
 }
 .stage .dock .subs { flex: none; max-width: 100%; }
+/* The dock's scroll area extends past its tabs. Keep both open and parked
+   editors above it so visible controls receive clicks at the screen edge. */
+.stage:has(.sheet.open) .dock { z-index: 23; }
 .stage .dock .tab { max-width: min(100vw, 180px); }
 .stage .dock .tab.sub { touch-action: none; }
 .stage .dock .tab.open { transform: none; }
