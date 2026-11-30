@@ -1497,14 +1497,13 @@ async function organizeNote(n, { auto }) {
 /** 비서에게 부탁: 글이나 말로 한 부탁을 새 메모로 만들고 알람까지 맞춘다. */
 const WMO = (c) => (c === 0 ? '맑음' : c <= 2 ? '구름 조금' : c === 3 ? '흐림' : c <= 48 ? '안개' : c <= 57 ? '이슬비' : c <= 67 ? '비' : c <= 77 ? '눈' : c <= 82 ? '소나기' : c <= 86 ? '눈 소나기' : '천둥번개');
 const josa = (w, a, b) => { const ch = String(w).charCodeAt(String(w).length - 1); return w + ((ch >= 0xac00 && ch <= 0xd7a3 && (ch - 0xac00) % 28) ? a : b); };
-const isWeatherAsk = (t) => /(날씨|기온|몇\s*도|우산|비\s*(와|오|올|내)|눈\s*(와|오|올|내)|더워|추워|덥나|춥나|미세먼지)/.test(t) && !/(까지|알람|메모해|적어)/.test(t);
 async function weatherReply(text = '') {
   let city = (S.settings.weatherCity || '서울').trim();
   const m = text.match(/([가-힣A-Za-z]{2,12})\s*(?:의\s*)?(?:날씨|기온)/);
   if (m && !/^(오늘|내일|지금|요즘|이번주|주말|모레|현재|우리|여기)$/.test(m[1])) city = m[1];
   if (!api.weather) return '날씨는 데스크톱 앱에서 알려드릴 수 있어요.';
   const r = await api.weather(city).catch(() => ({ ok: false }));
-  if (!r || !r.ok) return (r && r.error) || '날씨를 가져오지 못했어요. 잠시 뒤에 다시 물어봐 주세요.';
+  if (!r || !r.ok) return (r && r.error) || '날씨를 가져오지 못했어요. 잠시 뒤에 다시 확인해 주세요.';
   const tm = /내일/.test(text), d = tm ? r.tomorrow : r.today, rd = (v) => Math.round(v);
   if (voiceFor()?.weather) {
     const snow = (code) => (code >= 71 && code <= 77) || code === 85 || code === 86;
@@ -1548,7 +1547,6 @@ async function askAssistant(text) {
       ttl: 12000, actions: showCalendar ? [{ label: '달력에서 보기', run: () => { openBoard(undefined, date); $('#overview-schedule')?.scrollIntoView({block:'nearest'}); } }] : [],
     });
   }
-  if (isWeatherAsk(text)) return askWeather(text);
   setMood('think'); say('정리하고 있어요…', { menu: false, ttl: 0 });
   const r = await aiOrganize(text, '', 'command');
   const n = blankNote();
@@ -2047,7 +2045,7 @@ async function openSettings() {
       h('p', {class:'note'}, '자료 제공: 기상청 단기예보 · 지역의 도시 이름을 입력하세요.'),
       h('div', { class: 'row' }, h('label', { for: 'wcity', style: 'min-width:96px' }, '지역'),
         h('input', { type: 'text', id: 'wcity', maxlength: '20', value: st.weatherCity, placeholder: '예: 서울, 부산, 제주', onchange: (e) => { st.weatherCity = e.target.value.trim() || '서울'; save(); } }),
-        h('button', { class: 'btn', type: 'button', onclick: () => { closeSettings(); askWeather('오늘 날씨'); } }, '지금 날씨 묻기')),
+        h('button', { class: 'btn', type: 'button', onclick: () => { closeSettings(); askWeather('오늘 날씨'); } }, '지금 날씨 보기')),
       h('h4', {}, '자동 정리 · 알람'),
       h('div', { class: 'row' }, h('label', { style: 'min-width:96px' }, '메모를 접으면 자동 정리'), settingControl('autoOrganize', [[true, '메모를 접으면 자동으로'], [false, '버튼 누를 때만']])),
       h('div', { class: 'row' }, h('label', { style: 'min-width:96px' }, '마감 미리 알림'), settingControl('preDeadline', [[0, '없음'], [30, '30분 전'], [60, '1시간 전'], [180, '3시간 전'], [1440, '하루 전']])),
