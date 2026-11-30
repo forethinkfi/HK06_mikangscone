@@ -2939,7 +2939,8 @@ function placeBookmarkPet() {
   const pet = $('#bookmark-pet');
   if (!pet || !S) return;
   const tab = $('.overview-tab');
-  const species = clickedPerchSpecies || petIdFor(S.settings.character) || activePetId;
+  // Follow the pet actually on screen first, like speech and sounds do, so the perch never shows a different pet.
+  const species = clickedPerchSpecies || activePetId || petIdFor(S.settings.character);
   if (modalKind === 'board' || modalKind === 'settings' && dashboardPlacementKey !== undefined) {
     const panel = modalKind === 'board' ? $('#modal .mikkang-overview') : null;
     const box = panel?.getBoundingClientRect();

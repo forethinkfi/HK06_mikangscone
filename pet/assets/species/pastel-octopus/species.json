@@ -72,12 +72,18 @@
       "sheet": "sprites/sleep.png",
       "frameWidth": 192,
       "frameHeight": 192,
-      "frameCount": 1,
+      "frameCount": 8,
       "fps": 4,
       "loop": true,
-      "motion": "breathe",
       "bodyBounds": [
-        [16, 71, 175, 192]
+        [8, 19, 184, 192],
+        [8, 18, 184, 192],
+        [9, 16, 183, 192],
+        [10, 13, 182, 192],
+        [10, 13, 182, 192],
+        [10, 13, 182, 192],
+        [9, 16, 183, 192],
+        [8, 18, 184, 192]
       ]
     },
     "dragged": {

@@ -673,10 +673,7 @@ async function main(): Promise<void> {
     renderer.preload(clips?.wallCling ?? clips?.wallImpact);
     renderer.preload(clips?.wallFall);
     renderer.preload(clips?.land);
-    const gripX = grab.offset.x / petSize;
-    const region = pet.species.id === 'mono-cat' && (gripX < 0.3 || gripX > 0.7)
-      ? (gripX < 0.5 ? 'left' : 'right') : grab.region;
-    const grabMotion = FACE_MOTIONS[region].grab;
+    const grabMotion = FACE_MOTIONS[grab.region].grab;
     if (grabMotion && pet.species.motions?.[grabMotion]) cue(pet, grabMotion, now);
     hush(pet);
     reactWithLine(pet, 'grab', now);
@@ -1417,11 +1414,6 @@ async function main(): Promise<void> {
         : pet.cue && poseFor(pet.cue, now, pet.species);
       const leftSheet = pet.facing >= 5 ? def.leftSheet : undefined;
       const mirror = !leftSheet && (def.mirrorWhen === 'always' || (def.mirrorWhen === 'left' ? pet.facing >= 5 : def.mirrorWhen === 'right' && pet.cue?.side === 1));
-      if (grip && pet.species.id === 'mono-cat' && (playback === 'grabLeft' || playback === 'grabRight') && !reducedMotion.matches) {
-        const anchor = { x: mirror ? petSize - grip.x : grip.x, y: grip.y };
-        const settle = 1 - Math.exp(-age / 120);
-        pose = { anchor, tilt: settle * (-0.22 + 0.045 * Math.sin(age / 145)), scaleX: 1, scaleY: 1, lift: 0 };
-      }
       const body = def.bodyBounds?.[pet.animation.currentFrameIndex] ?? def.bodyBounds?.[0];
       const clips = pet.species.animations;
       const rising = pet.behavior.riseProgress;
