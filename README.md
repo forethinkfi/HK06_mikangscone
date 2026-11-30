@@ -59,6 +59,12 @@ npm run preview
 
 `preview/mikang-preview.html`이 만들어져요. 미리보기에서는 브라우저 창을 쓰면 "웹 사용 중", 창을 내리거나 바탕화면을 누르면 "바탕화면"으로 바뀌고, 화면 왼쪽·오른쪽 끝의 점선 띠에 마우스를 대면 최근 메모가 나와요. claude.ai에서 열면 API 키 없이 Claude 정리도 동작해요.
 
+### GitHub Pages에 배포하기
+
+1. 저장소 관리자가 **Settings → Pages → Source**를 `GitHub Actions`로 한 번 바꿔요.
+2. **Actions → Deploy web preview to GitHub Pages → Run workflow**를 누르거나, main에 화면 코드가 바뀌면 자동으로 배포돼요.
+3. 끝나면 실행 결과 페이지에 사이트 주소가 나와요.
+
 ### Netlify에 배포하기
 
 저장소 최상위의 `netlify.toml`에 설정이 들어 있어서, Netlify에서 이 저장소를 연결하면 그대로 배포돼요.
