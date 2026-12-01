@@ -124,7 +124,7 @@ svg{display:block}
 
 @keyframes pulse{50%{opacity:.35}}
 
-.bar{position:relative;margin-top:14px;width:420px;padding:9px 10px;border-radius:16px;background:var(--glass);backdrop-filter:blur(10px);box-shadow:0 8px 20px rgba(60,50,40,.16);display:grid;gap:8px}
+.bar{position:relative;z-index:6;margin-top:14px;width:420px;padding:9px 10px;border-radius:16px;background:var(--glass);backdrop-filter:blur(10px);box-shadow:0 8px 20px rgba(60,50,40,.16);display:grid;gap:8px}
 .bar .row{display:flex;align-items:center;gap:6px}
 .btn{display:inline-flex;align-items:center;gap:6px;padding:7px 11px;border-radius:11px;border:1px solid var(--line);background:rgba(255,255,255,.95);font-size:13.5px;white-space:nowrap}
 .btn:hover{background:#fff}
