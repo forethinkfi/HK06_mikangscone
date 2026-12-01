@@ -20,6 +20,7 @@ export const IPC = {
   TRAY_SHOW_HIDE: 'tray:toggleVisibility',
   QUIT_REQUESTED: 'app:quitRequested',
   SCENE_COMMAND: 'scene:command',
+  FOCUS_STATE: 'scene:focus-state',
   PET_MENU_SPECIES: 'pet:menuSpecies',
   PET_MENU_ACTION: 'pet:menuAction',
   PET_DISMISSED: 'pet:dismissed',
@@ -38,7 +39,7 @@ export const IPC = {
   CURSOR_POINT: 'pet:cursorPoint',
 } as const;
 
-export type SceneCommand = 'demo' | 'quiet' | 'toy';
+export type SceneCommand = 'demo' | 'quiet' | 'toy' | 'toggle-focus';
 export type PetMenuAction = { kind: 'select' | 'dismiss'; id: string } | { kind: 'hide' | 'quit' | 'recent-note' };
 export interface PetMenuSpecies { id: string; label: string; selected: boolean; visible: boolean; dismissed: boolean }
 
@@ -73,6 +74,7 @@ export interface IncrementStatPayload {
 export interface FeatureTip { id: string; instruction: string }
 
 export interface PetAPI {
+  reportFocusMode(enabled: boolean): void;
   armPaste(active: boolean): Promise<boolean>;
   acceptPaste(token: number): Promise<'photo' | 'text' | null>;
   onPasteKey(callback: (token: number, point: { x: number; y: number }) => void): void;

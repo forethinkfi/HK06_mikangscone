@@ -100,22 +100,25 @@ function setInteractive(on) {
 }
 
 // 마우스 위치를 계속 렌더러에 알려준다 (가장자리 미리보기, 클릭 통과 판정에 사용).
-function startCursorFeed() {
-  return setInterval(() => {
+let windowsMouseDown = false;
+const mouseDown = IS_MAC ? () => require('../dist-pet/main/stationary.node').mouseDown() : () => windowsMouseDown;
+function publishCursor() {
     if (!win || !display) return;
     const p = screen.getCursorScreenPoint();
     const target = screen.getDisplayNearestPoint(p);
     const bounds = win.getContentBounds();
     const zoom = win.webContents.getZoomFactor();
     const edge = displayEdge(p, target);
-    const msg = { x: (p.x - bounds.x) / zoom, y: (p.y - bounds.y) / zoom, edge, on: display.id === target.id, displayId: target.id };
-    const sig = `${msg.x},${msg.y},${edge},${target.id},${msg.on}`;
+    const msg = { x: (p.x - bounds.x) / zoom, y: (p.y - bounds.y) / zoom, edge, on: display.id === target.id, displayId: target.id, mouseDown:mouseDown() };
+    const sig = `${msg.x},${msg.y},${edge},${target.id},${msg.on},${msg.mouseDown}`;
     if (sig !== lastCursor) { lastCursor = sig; send('cursor', msg); }
-  }, 40);
+}
+function startCursorFeed() {
+  return setInterval(publishCursor, 40);
 }
 
 ipcMain.handle('win:peek-display', (event, id, side) => {
-  if (event.sender !== win?.webContents) return false;
+  if (event.sender !== win?.webContents || mouseDown()) return false;
   const point = screen.getCursorScreenPoint();
   const target = screen.getDisplayNearestPoint(point);
   if (target.id !== id || !side || displayEdge(point, target) !== side) return false;
@@ -125,7 +128,10 @@ ipcMain.handle('win:peek-display', (event, id, side) => {
 
 function startForegroundWatch() {
   const ownPids = () => app.getAppMetrics().map((m) => m.pid).concat(process.pid);
-  return watchForeground((info) => send('fg', info), ownPids);
+  return watchForeground((info) => send('fg', info), ownPids, down => {
+    windowsMouseDown = down;
+    publishCursor();
+  });
 }
 
 function trayIcon() {
@@ -139,14 +145,17 @@ const hiddenTips = require('../dist-pet/main/hidden-guides.json').filter(({ id }
   (!id.startsWith('windows:') || IS_WIN) && (!id.startsWith('mac:') || IS_MAC));
 let petGuides = true;
 function buildTrayMenu() {
+  const petState = petControls?.state();
   const mode = (v, label) => ({ label, type: 'radio', checked: modeOverride === v, click: () => { modeOverride = v; send('cmd', 'mode:' + v); buildTrayMenu(); } });
   const items = [
     { label: '책갈피 펼치기', accelerator: 'CommandOrControl+Shift+M', click: () => send('cmd', 'summon') },
     { label: '새 메모', click: () => send('cmd', 'new') },
     { label: '일정 보기', click: () => send('cmd', 'agenda') },
     { label: '전체보기', click: () => send('cmd', 'board') },
+    { label: '집중 모드', type: 'checkbox', checked: !!petState?.focusEnabled,
+      enabled: !!petState?.present, click: () => petControls?.toggleFocus() },
     { label: 'AI 비서', click: () => send('cmd', 'assistant') },
-    petControls?.state().present
+    petState?.present
       ? { label: '데스크톱 펫 숨기기', click: () => pet.setPetVisible(false) }
       : { label: '펫 소환하기', click: () => petControls?.show() },
     { type: 'separator' },
@@ -446,7 +455,7 @@ app.whenReady().then(() => {
     if (target.id !== display.id) placeOverlay(target);
     const origin = win.getBounds();
     send('cmd', 'pet-bookmarks', { ...anchor, x: anchor.x - origin.x, y: anchor.y - origin.y });
-  }, (id) => send('pet-menu-selected', id),
+  }, (id, portrait) => send('pet-menu-selected', id, portrait),
   (id) => send('pet-briefing-request', id), (photos, newMemo) => send('pet-photos', photos, newMemo),
   (message) => send('pet-photo-error', message), (target) => send('cmd', target || 'board'), (content) => send('pet-content', content), usage.petChanged);
   createOverlay();

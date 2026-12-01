@@ -15,7 +15,7 @@
 }
 
 :root[data-theme-pack="pastel"] {
-  --f-pastel: 'Pastel Memoment', 'MemomentKkukkukk', '메모먼트꾹꾹체', 'Gaegu', 'Gowun Dodum', 'Apple SD Gothic Neo', sans-serif;
+  --f-pastel: 'Pastel Memoment', 'Gaegu', 'Gowun Dodum', 'Apple SD Gothic Neo', sans-serif;
   --f-ui: var(--f-pastel);
   --f-display: var(--f-pastel);
   --f-hand: var(--f-pastel);

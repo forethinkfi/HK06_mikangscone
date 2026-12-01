@@ -10,6 +10,7 @@ import {
 } from '../shared/ipcContract';
 
 const petAPI: PetAPI = {
+  reportFocusMode(enabled) { ipcRenderer.send(IPC.FOCUS_STATE, enabled); },
   armPaste(active) { return ipcRenderer.invoke(IPC.PASTE_ARM, active); },
   acceptPaste(token) { return ipcRenderer.invoke(IPC.PASTE_ACCEPT, token); },
   onPasteKey(callback) { ipcRenderer.on(IPC.PASTE_KEY, (_, token, point) => callback(token, point)); },

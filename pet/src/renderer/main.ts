@@ -69,6 +69,7 @@ interface Companion {
 }
 
 let petSize = 72;
+const PASTE_HOVER_MS = 600;
 const BRIEFING_HOLD_MS = 1000;
 
 function sizeSpecies(species: SpeciesConfig): SpeciesConfig {
@@ -298,6 +299,7 @@ async function main(): Promise<void> {
   function setFocusMode(enabled: boolean) {
     focusMode = enabled;
     localStorage.setItem('pet.focusMode', focusMode ? 'on' : 'off');
+    window.petAPI.reportFocusMode(focusMode);
     reply = null;
     schedule();
     if (focusMode) {
@@ -447,6 +449,7 @@ async function main(): Promise<void> {
     nextMeeting = now + 45000;
   }
   window.petAPI.onSceneCommand((command) => {
+    if (command === 'toggle-focus') { setFocusMode(!focusMode); return; }
     if (command === 'toy') {
       toggleToy();
       return;
@@ -571,7 +574,8 @@ async function main(): Promise<void> {
     }
   }
   window.petAPI.ready();
-  const hit = () => [...pets].reverse().find((pet) => {
+  window.petAPI.reportFocusMode(focusMode);
+  const hit = (forPaste = false) => [...pets].reverse().find((pet) => {
     if (dashboardRail || pet.species.id === perchedId || hop?.pet === pet) return false;
     const layer = pet.transition?.dominant;
     const def = layer?.clip ?? pet.clip;
@@ -584,6 +588,11 @@ async function main(): Promise<void> {
     // Keep the current target through small frame-to-frame changes at its edge.
     const padding = fileDrag ? 28 : pet === hoveredPet ? HOVER_EXIT_PADDING : 0;
     const left = pose && !pose.wall && (layer ? layer.mirror : pet.mirror) ? pos.x * 2 + petSize - box.x - box.width : box.x;
+    if (forPaste) {
+      const dx = (pointer.x - left - box.width / 2) / (box.width * 0.28);
+      const dy = (pointer.y - box.y - box.height * 0.55) / (box.height * 0.30);
+      return dx * dx + dy * dy <= 1;
+    }
     return pointer.x >= left - padding && pointer.x <= left + box.width + padding &&
       pointer.y >= box.y - padding && pointer.y <= box.y + box.height + padding;
   });
@@ -726,11 +735,14 @@ async function main(): Promise<void> {
     pointer = { x: event.clientX, y: event.clientY };
     const pet = hit(); if (!pet) return;
     warmPetSound();
-    const exitedFocus = focusMode;
-    if (exitedFocus) setFocusMode(false); // @pet-tip pet:unfocus 집중 모드에서 다시 놀고 싶으면 바탕화면의 펫을 한 번 눌러
-    if (event.button === 2) {
-      if (event.shiftKey) return;
+    if (event.button === 2 || (macDragTracking && event.ctrlKey && event.button === 0)) {
       event.preventDefault();
+      if (event.shiftKey) {
+        event.stopPropagation();
+        menuSpeaker = pet;
+        petMenu.open(pointer, hasToy(pet), toyEnabled);
+        return;
+      }
       const timer = window.setTimeout(() => {
         if (!rightPress) return;
         rightPress.briefed = true;
@@ -741,6 +753,8 @@ async function main(): Promise<void> {
       canvas.setPointerCapture(event.pointerId);
       return;
     }
+    const exitedFocus = focusMode;
+    if (exitedFocus) setFocusMode(false); // @pet-tip pet:unfocus 집중 모드에서 다시 놀고 싶으면 바탕화면의 펫을 한 번 눌러
     const pos = petPosition(pet);
     if (pet.toyPlay) {
       pet.toyPlay = undefined;
@@ -757,7 +771,7 @@ async function main(): Promise<void> {
     if (rightPress && (!(event instanceof PointerEvent) || event.pointerId === rightPress.pointerId)) {
       const { briefed, pet } = rightPress;
       cancelRightPress();
-      if (event instanceof PointerEvent && event.type === 'pointerup' && event.button === 2 && !briefed) {
+      if (event instanceof PointerEvent && event.type === 'pointerup' && !briefed) {
         activeBriefing = undefined;
         briefingHold = undefined;
         const pos = petPosition(pet);
@@ -886,7 +900,7 @@ async function main(): Promise<void> {
   });
   onGesture('contextmenu', 'pet:menu', '펫 메뉴가 궁금하면 Shift를 누른 채 나를 우클릭해', (event) => {
     event.preventDefault();
-    if (!event.shiftKey) return;
+    if (!event.shiftKey || petMenu.isOpen) return;
     pointer = { x: event.clientX, y: event.clientY };
     const pet = hit();
     if (pet) { menuSpeaker = pet; petMenu.open(pointer, hasToy(pet), toyEnabled); }
@@ -1123,7 +1137,7 @@ async function main(): Promise<void> {
   window.petAPI.onPasteKey(async (token, point) => {
     const target = pasteTarget;
     pointer = point;
-    if (!token || !target || !pasteArmed || hit() !== target || held || rightPress || fileDrag || petMenu.isOpen) {
+    if (!token || !target || !pasteArmed || hit(true) !== target || held || rightPress || fileDrag || petMenu.isOpen) {
       resetPaste();
       return;
     }
@@ -1141,7 +1155,7 @@ async function main(): Promise<void> {
       pasteSince = now;
     }
     if (!target) return;
-    if (!pasteRequested && now - pasteSince >= 600) { // @pet-tip pet:hover-paste 글이나 사진을 복사하고 바탕화면 펫 위에 잠시 커서를 둔 뒤 붙여넣으면 메모가 열려요
+    if (!pasteRequested && now - pasteSince >= PASTE_HOVER_MS) { // @pet-tip pet:hover-paste 글이나 사진을 복사하고 바탕화면 펫 위에 잠시 커서를 둔 뒤 붙여넣으면 메모가 열려요
       pasteRequested = true;
       const generation = pasteGeneration;
       void window.petAPI.armPaste(true).then(ok => {
@@ -1163,7 +1177,7 @@ async function main(): Promise<void> {
       pointer.x >= briefingBounds.left && pointer.x <= briefingBounds.right &&
       pointer.y >= briefingBounds.top && pointer.y <= briefingBounds.bottom;
     const capturingWheel = toyEnabled && pointerInArea() && !!toyOwner()?.species.fishingToy;
-    updatePaste(!held && !rightPress && !fileDrag && !overBriefing && !petMenu.isOpen && !capturingWheel && !target?.flight ? target : undefined);
+    updatePaste(target && !held && !rightPress && !fileDrag && !overBriefing && !petMenu.isOpen && !capturingWheel && !target.flight && hit(true) === target ? target : undefined);
     const ignore = !dropTarget && !held && !rightPress && !petMenu.isOpen && !capturingWheel && !emptyPaper.captures(pointer) && !hoveredPet && !overBriefing;
     if (ignore !== clickThrough) { clickThrough = ignore; window.petAPI.setClickThrough(ignore); }
     canvas.classList.toggle('is-dragging', !!held?.dragging);

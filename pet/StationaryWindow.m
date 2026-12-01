@@ -44,7 +44,16 @@ static napi_value FileDragActive(napi_env env, napi_callback_info info) {
   return result;
 }
 
+static napi_value MouseDown(napi_env env, napi_callback_info info) {
+  napi_value result;
+  napi_get_boolean(env, NSEvent.pressedMouseButtons != 0, &result);
+  return result;
+}
+
 NAPI_MODULE_INIT() {
+  napi_value mouse;
+  napi_create_function(env, "mouseDown", NAPI_AUTO_LENGTH, MouseDown, NULL, &mouse);
+  napi_set_named_property(env, exports, "mouseDown", mouse);
   napi_value drag;
   napi_create_function(env, "fileDragActive", NAPI_AUTO_LENGTH, FileDragActive, NULL, &drag);
   napi_set_named_property(env, exports, "fileDragActive", drag);

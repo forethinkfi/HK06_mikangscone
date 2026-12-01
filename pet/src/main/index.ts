@@ -13,6 +13,7 @@ import { StatsTracker } from './statsTracker';
 import { AppSettings, DEFAULT_SPECIES_ID } from './appSettings';
 import { loadCompanionScene } from './sceneLoader';
 import fs from 'node:fs';
+import path from 'node:path';
 import { getLocalSpeciesRoot } from './speciesLoader';
 import { IPC, MAX_DROPPED_PHOTOS, MAX_PHOTO_DROP_BYTES, type DroppedPhoto, type Rect } from '../shared/ipcContract';
 import { saveImagePet, runPetMenuAction } from './petMenu';
@@ -75,7 +76,7 @@ function watchActiveSpecies(speciesId: string, publish: (scene: SpeciesConfig) =
   unwatchSpecies = () => { watcher.close(); unwatchers.forEach((stop) => stop()); };
 }
 
-export function startPet(notifyVisibilityChange: () => void, openBookmarks: (anchor: Rect & { species?: string }) => void, onMenuSelection: (id: string) => void, requestBriefing: (id: string) => void,
+export function startPet(notifyVisibilityChange: () => void, openBookmarks: (anchor: Rect & { species?: string }) => void, onMenuSelection: (id: string, portrait?: string) => void, requestBriefing: (id: string) => void,
   onPhotos: (photos: DroppedPhoto[], newMemo?: boolean) => void,
   onPhotoError: (message: string) => void,
   openOverview: (target?: 'recent-note') => void, onContent: (content: { imageUrl: string; text: string }) => void,
@@ -145,6 +146,12 @@ export function startPet(notifyVisibilityChange: () => void, openBookmarks: (anc
   let guidesEnabled = true;
   let featureTips: import('../shared/ipcContract').FeatureTip[] = [];
   let rendererReady = false;
+  let focusEnabled = false;
+  ipcMain.on(IPC.FOCUS_STATE, (event, enabled) => {
+    if (window.isDestroyed() || event.sender !== window.webContents || typeof enabled !== 'boolean' || enabled === focusEnabled) return;
+    focusEnabled = enabled;
+    notifyVisibilityChange();
+  });
   let bookmarkSide: 'left' | 'right' = 'right';
   let petSize = 72;
   let petVolume = 90;
@@ -190,7 +197,10 @@ export function startPet(notifyVisibilityChange: () => void, openBookmarks: (anc
     if (event.sender === window.webContents) {
       runPetMenuAction(action, (id) => {
         selectPet(id);
-        onMenuSelection(id);
+        const file = path.join(getLocalSpeciesRoot(), id, 'pet.png');
+        const portrait = /^image-[a-f0-9]{12}$/.test(id) && fs.existsSync(file)
+          ? 'data:image/png;base64,' + fs.readFileSync(file).toString('base64') : undefined;
+        onMenuSelection(id, portrait);
       }, dismissPet, () => setPetVisible(false), () => openOverview('recent-note'));
     }
   });
@@ -260,7 +270,10 @@ export function startPet(notifyVisibilityChange: () => void, openBookmarks: (anc
       featureTips = tips;
       if (rendererReady && !window.isDestroyed()) window.webContents.send(IPC.FEATURE_TIPS, tips, guidesEnabled);
     },
-    state: () => ({ present: isPetVisible() && (!rendererReady || visibleSpecies.size > 0), species: speciesOptions() }),
+    state: () => ({ present: isPetVisible() && (!rendererReady || visibleSpecies.size > 0), species: speciesOptions(), focusEnabled }),
+    toggleFocus() {
+      if (rendererReady && !window.isDestroyed()) window.webContents.send(IPC.SCENE_COMMAND, 'toggle-focus');
+    },
     show,
     perch(id: string | null, target?: Rect & { dashboard?: boolean }) {
       dashboardTarget = target?.dashboard ? target : undefined;

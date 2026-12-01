@@ -168,10 +168,11 @@ const SHIM = `
   var EDGE = 12, last = {x:-1, y:-1};
   function rel(e){ var r = stageEl().getBoundingClientRect(); return {x: e.clientX - r.left, y: e.clientY - r.top, w: r.width, h: r.height}; }
   function edgeOf(p){ if (p.y < 40 || p.y > p.h - 40 || p.x < 0 || p.x > p.w) return null; return p.x <= EDGE ? 'left' : p.x >= p.w - EDGE - 1 ? 'right' : null; }
-  document.addEventListener('mousemove', function(e){ if (!stageEl()) return; var p = rel(e); last = p; emit('cursor', {x:p.x, y:p.y, edge:edgeOf(p), on:true}); });
-  document.documentElement.addEventListener('mouseleave', function(){
+  function reportCursor(e){ if (!stageEl()) return; var p = rel(e); last = p; emit('cursor', {x:p.x, y:p.y, edge:edgeOf(p), on:true, mouseDown:!!e.buttons}); }
+  ['mousemove','mousedown','mouseup'].forEach(function(type){ document.addEventListener(type, reportCursor, true); });
+  document.documentElement.addEventListener('mouseleave', function(e){
     if (last.x < 0) return; var side = last.x < 60 ? 'left' : last.x > last.w - 60 ? 'right' : null;
-    if (side && last.y > 40 && last.y < last.h - 40) emit('cursor', {x: side === 'left' ? 0 : last.w - 1, y:last.y, edge:side, on:true});
+    if (side && last.y > 40 && last.y < last.h - 40) emit('cursor', {x: side === 'left' ? 0 : last.w - 1, y:last.y, edge:side, on:true, mouseDown:!!e.buttons});
   });
   var screenMode = 'app';
   function setScreen(kind){

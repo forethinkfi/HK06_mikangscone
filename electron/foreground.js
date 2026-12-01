@@ -13,19 +13,31 @@ $ErrorActionPreference='SilentlyContinue'
 Add-Type @"
 using System; using System.Runtime.InteropServices; using System.Text;
 public static class MkFg {
+  [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
+  public static bool MouseDown() {
+    return GetAsyncKeyState(1)<0 || GetAsyncKeyState(2)<0 || GetAsyncKeyState(4)<0 ||
+           GetAsyncKeyState(5)<0 || GetAsyncKeyState(6)<0;
+  }
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder s, int n);
 }
 "@
 $last=''
+$lastButton=$null
+$clock=[Diagnostics.Stopwatch]::StartNew()
+$nextForeground=0
 while($true){
+  $down=[MkFg]::MouseDown()
+  if($down -ne $lastButton){ [Console]::Out.WriteLine("mouse|"+[int]$down); [Console]::Out.Flush(); $lastButton=$down }
+  if($clock.ElapsedMilliseconds -lt $nextForeground){ Start-Sleep -Milliseconds 30; continue }
+  $nextForeground=$clock.ElapsedMilliseconds+500
   $h=[MkFg]::GetForegroundWindow(); $p=[uint32]0; [void][MkFg]::GetWindowThreadProcessId($h,[ref]$p)
   $sb=New-Object System.Text.StringBuilder 256; [void][MkFg]::GetClassName($h,$sb,256)
   $n=''; try{ $n=(Get-Process -Id $p).ProcessName }catch{}
   $line="$p|$n|$($sb.ToString())"
   if($line -ne $last){ [Console]::Out.WriteLine($line); [Console]::Out.Flush(); $last=$line }
-  Start-Sleep -Milliseconds 500
+  Start-Sleep -Milliseconds 30
 }`;
 
 // 데이터 폴더에 감시 스크립트를 쓴다. 내용이 같으면 다시 쓰지 않는다.
@@ -47,7 +59,7 @@ function writeScript(folder = require('electron').app.getPath('userData')) {
  * @param {(info:{kind:'desktop'|'app'|'self'|'unknown', name:string, browser:boolean})=>void} onChange
  * @param {()=>number[]} ownPids  이 앱 자신의 pid 목록 (내 창이 앞에 있으면 'self')
  */
-function watchForeground(onChange, ownPids) {
+function watchForeground(onChange, ownPids, onMouseDown) {
   let last = '', stopped = false, child = null, timer = null;
   const emit = (info) => {
     const sig = info.kind + '|' + info.name;
@@ -72,6 +84,7 @@ function watchForeground(onChange, ownPids) {
         let i;
         while ((i = buf.indexOf('\n')) >= 0) {
           const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+          if (line.startsWith('mouse|')) { onMouseDown?.(line === 'mouse|1'); continue; }
           const [pid, name = '', cls = ''] = line.split('|');
           if (ownPids().includes(+pid)) emit({ kind: 'self', name, browser: false });
           else if (/^(Progman|WorkerW)$/.test(cls)) emit({ kind: 'desktop', name: 'Desktop', browser: false });

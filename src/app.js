@@ -59,7 +59,9 @@ const TH = (id) => THEMES.find((t) => t.id === id) || THEMES[0];
 /* ─────────── 테마 묶음 (src/themes) ───────────
  * 테마마다 메모지 색·모양, AI 비서 캐릭터, 데스크톱 펫이 정해져 있다. 메모지 색이 있는 테마에서는
  * 메모마다 고른 색(n.paperColor)을 쓰고, 모양은 메모마다 자동으로 하나씩 정해진다. */
-const themePack = () => (window.MemoThemes ? window.MemoThemes.get(S && S.settings.themePack) : null);
+let portraitTheme;
+let characterSelection = 0;
+const themePack = () => (S?.settings.themePack === 'portrait' && portraitTheme) || window.MemoThemes?.get(S?.settings.themePack);
 const voiceFor = (id = S.settings.character) => (C.CHARS[id] || Object.values(C.CHARS).find((c) => c.petId === id))?.voice;
 const voiceLine = (key, values, fallback, id) => voiceFor(id)?.[key]?.(values) ?? fallback;
 let activePetId;
@@ -82,8 +84,12 @@ function suggestedPaper(note, dark) {
 }
 function paperOf(n) {
   const suggested = suggestedPaper(n, themePack()?.id === 'mono-sketch-dark');
-  if (suggested) return suggested;
   const tp = themePack(), cs = tp && tp.noteColors;
+  if (suggested) {
+    if (tp?.id !== 'portrait') return suggested;
+    const color = cs[paperKinds.findIndex(k => k.kind === suggested.kind)];
+    return { ...suggested, bg:color.bg, tab:color.tab, tape:color.tape, ink:color.ink };
+  }
   if (!n || !cs || !cs.length) return null;
   const seed = [...String(n.id)].reduce((a, ch) => a * 31 + ch.charCodeAt(0) >>> 0, 7);
   const c = cs.find((x) => x.id === n.paperColor) || cs[seed % cs.length];
@@ -91,22 +97,38 @@ function paperOf(n) {
   return { ...c, shape: shapes.includes(n.paperShape) ? n.paperShape : shapes[(seed >>> 3) % shapes.length] ?? '' };
 }
 function selectCharacter(id) {
+  characterSelection++;
   const themes = window.MemoThemes.list();
   const current = themePack();
-  const theme = (current?.id !== 'default' && current?.character === id && current)
+  const theme = (id === 'custom' && portraitTheme) || (current?.id !== 'default' && current?.character === id && current)
     || themes.find((item) => item.id !== 'default' && item.character === id)
     || window.MemoThemes.get('default');
   clickedPerchSpecies = null;
   S.settings.character = id;
   S.settings.themePack = theme.id;
   document.documentElement.dataset.themePack = theme.id;
+  for (const [key,value] of Object.entries(portraitTheme?.tokens || {})) {
+    const prop = '--mikkang-' + key;
+    if (theme === portraitTheme) document.documentElement.style.setProperty(prop, value);
+    else document.documentElement.style.removeProperty(prop);
+  }
   refreshOpenCards();
   if (peek.open) renderPeek();
   renderTabs();
   if (modalKind === 'board') renderBoard();
 }
 
-function applyPetMenuSelection(petId) {
+async function applyPetMenuSelection(petId, portrait) {
+  const request = ++characterSelection;
+  if (portrait && petId !== S.settings.customPetId) {
+    let theme;
+    try { theme = await window.MemoThemes.paletteFromPortrait(portrait); }
+    catch { return; }
+    if (request !== characterSelection) return;
+    portraitTheme = theme;
+    S.settings.customChar = portrait;
+    S.settings.customPetId = petId;
+  }
   const id = C.ORDER.find((id) => C.CHARS[id].petId === petId)
     || (petId === S.settings.customPetId && 'custom');
   if (!id) return;
@@ -224,7 +246,10 @@ const secOf = (n) => secById(secIdOf(n)) || INBOX;
 const monoSectionColors = ['#ffffff', '#ededed', '#dadada', '#bdbdbd', '#999999', '#707070', '#484848', '#202020']
   .map((bg, i) => ({ bg, ink: i >= 5 ? '#ffffff' : '#181818' }));
 const sectionPalette = () => themePack()?.id.startsWith('mono-sketch') ? monoSectionColors : (themePack()?.sectionColors ?? SEC_COLORS);
-const secColor = (x) => sectionPalette()[(x.color || 0) % SEC_COLORS.length];
+const secColor = (x) => {
+  const colors = sectionPalette();
+  return colors[(x.color || 0) % colors.length];
+};
 const notesIn = (id) => S.notes.filter((n) => secIdOf(n) === id);
 const SEC_HINTS = [
   [/업무|회사|일|프로젝트|직장|학교|공부/, /회의|미팅|발표|제출|마감|보고|기획|업무|자료|출장|메일|프로젝트|고객|계약|과제|시험|수업/],
@@ -284,11 +309,12 @@ const HIT = '.shelf-list,.shelf-more,#bookmark-pet,.tab,.subs,.sheet.open,.bubbl
 function setInter(on) { if (on !== interactive) { interactive = on; api.setInteractive(on); } }
 let memoPointer = null;
 let memoNativeDrag = false;
+let movingSheet = false;
 let memoRegionFrame = 0, lastMemoRegion = '';
 function syncMemoRegion() {
   if (info.platform !== 'win32' || info.demo || !api.setMemoRegion) return;
   const rects = [];
-  if (openId && !modalOpen && !$('#peekit-guide')) {
+  if (openId && !movingSheet && !modalOpen && !$('#peekit-guide')) {
     for (const el of document.querySelectorAll(HIT + ',.sheet.open .clip,.sheet.open .backing,.sheet.open .bar,.sheet.open .card,.sheet.open .pal:not([hidden]),.sheet.open .memo-tape,.sheet.open .memo-tape-end,.sheet.open .orn')) {
       if (!el.checkVisibility({visibilityProperty:true})) continue;
       const r = el.getBoundingClientRect();
@@ -359,7 +385,21 @@ function renderShelfList(section, notes) {
   panel.onkeydown=e=>{if(e.key==='Escape'){e.stopPropagation();close();}};
   $('#stage').append(panel);populate();positionShelfList();
 }
+let countLayoutFrame = 0;
+function updateCoveredCounts() {
+  if (countLayoutFrame) return;
+  countLayoutFrame = requestAnimationFrame(() => {
+    countLayoutFrame = 0;
+    const papers = Array.from(document.querySelectorAll('.sheet.open .card'), card => card.getBoundingClientRect());
+    for (const badge of document.querySelectorAll('#dock .section-count')) {
+      const r = badge.getBoundingClientRect();
+      badge.toggleAttribute('data-covered', papers.some(p =>
+        p.left < r.right && r.left < p.right && p.top < r.bottom && r.top < p.bottom));
+    }
+  });
+}
 function renderTabs() {
+  updateCoveredCounts();
   $('.shelf-list')?.remove();
   queuePerch();
   const dock = $('#dock'); dock.replaceChildren();
@@ -698,6 +738,7 @@ function applyNoteFont() {
   document.documentElement.style.setProperty('--memo-font-size', (S.settings.noteFontSize || 15) + 'px');
 }
 function placeNote(note, sheet = $('#sheet')) {
+  updateCoveredCounts();
   const pos = note?.position;
   if (!Number.isFinite(pos?.x) || !Number.isFinite(pos?.y)) {
     for (const key of ['left', 'right', 'top']) sheet.style.removeProperty(key);
@@ -730,7 +771,7 @@ function renderCard(n) {
   function paintPaper(pp) {
     sheet.dataset.paper = pp ? pp.shape : '';
     for (const [k, v] of [['--pc', pp && pp.bg], ['--pi', pp && pp.ink], ['--pt', pp && pp.tape]]) { if (v) sheet.style.setProperty(k, v); else sheet.style.removeProperty(k); }
-    sheet.toggleAttribute('data-matched-paper', !!pp?.kind);
+    sheet.toggleAttribute('data-matched-paper', !!pp?.kind || tp?.id === 'portrait');
     if (pp?.radius) sheet.style.setProperty('--matched-radius',pp.radius);
     else sheet.style.removeProperty('--matched-radius');
   }
@@ -873,19 +914,34 @@ function renderCard(n) {
   card.addEventListener('pointerdown', (e) => {
     if (!e.isPrimary || e.button !== 0 || !(e.target === grip || e.target.matches('.basic-note-head'))) return; // @pet-tip memo:move 열어 둔 메모를 옮기려면 메모 윗부분의 손잡이를 잡고 끌어
     const startX = sheet.offsetLeft, startY = sheet.offsetTop;
+    const maxX = Math.max(0, W() - sheet.offsetWidth), maxY = Math.max(0, H() - sheet.offsetHeight);
     const move = (p) => {
       if (p.pointerId !== e.pointerId) return;
-      n.position = { x: startX + p.clientX - e.clientX, y: startY + p.clientY - e.clientY };
-      placeNote(n);
-      n.position = { x: sheet.offsetLeft, y: sheet.offsetTop };
+      const x = clamp(startX + p.clientX - e.clientX, 0, maxX);
+      const y = clamp(startY + p.clientY - e.clientY, 0, maxY);
+      n.position = { x, y };
+      sheet.style.right = 'auto';
+      sheet.style.left = x + 'px';
+      sheet.style.top = y + 'px';
+      updateCoveredCounts();
     };
     card.setPointerCapture(e.pointerId);
-    dragging = true;
-    card.addEventListener('pointermove', move);
-    card.addEventListener('lostpointercapture', () => {
-      card.removeEventListener('pointermove', move);
-      dragging = false; updateHit(); save();
-    }, { once: true });
+    movingSheet = dragging = true;
+    setInter(true);
+    syncMemoRegion();
+    const drag = new AbortController();
+    const options = { signal:drag.signal };
+    const finish = (event) => {
+      if ('pointerId' in event && event.pointerId !== e.pointerId) return;
+      if (event.type === 'pointerup') move(event);
+      drag.abort();
+      if (card.hasPointerCapture(e.pointerId)) card.releasePointerCapture(e.pointerId);
+      movingSheet = dragging = false;
+      syncMemoRegion(); updateHit(); save();
+    };
+    card.addEventListener('pointermove', move, options);
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) card.addEventListener(type, finish, options);
+    window.addEventListener('blur', finish, options);
   });
   const resize = h('button', { type: 'button', class: 'note-resize', title: '드래그하거나 방향키로 크기 조절', 'aria-label': '메모 크기 조절' });
   const direction = () => S.settings.side === 'right' ? -1 : 1;
@@ -1679,13 +1735,17 @@ function appendMenu(b) {
 function closeBubble() { clearTimeout(bubble.t); bubble = { open: false, menu: false, t: 0 }; $('#bubble').hidden = true; updateHit(); }
 
 /* ─────────── 가장자리 미리보기 ─────────── */
-let edgeT = 0, edgeSide = null;
+let edgeT = 0, edgeSide = null, blockedEdge = null;
 const edgeKey = c => c.edge ? (c.displayId ?? '') + '/' + c.edge : null;
 function recentNotes() { return S.notes.filter((n) => !isEmpty(n)).sort((a, b) => (b.viewedAt || b.createdAt) - (a.viewedAt || a.createdAt)).slice(0, 5); }
 function canPeek() {
   return S.settings.peek && $('#stage').classList.contains('dock-hidden') && !openId && !modalOpen && !bubble.menu && !dragging;
 }
 function handleEdge(c) {
+  const currentEdge = edgeKey(c);
+  if (blockedEdge !== currentEdge) blockedEdge = null;
+  if (c.mouseDown && currentEdge) blockedEdge = currentEdge;
+  if (c.mouseDown || blockedEdge) { clearTimeout(edgeT); edgeSide = null; return; }
   if (!canPeek()) { clearTimeout(edgeT); edgeSide = null; return; }
   if (peek.open && !c.on && c.displayId !== undefined) closePeek();
   if (c.edge && !peek.open) {
@@ -1696,7 +1756,7 @@ function handleEdge(c) {
       edgeSide = key; clearTimeout(edgeT);
       edgeT = setTimeout(async () => {
         if (edgeSide !== key || !canPeek()) return;
-        if (!c.on && api.showPeekDisplay && !await api.showPeekDisplay(c.displayId, c.edge)) return;
+        if (api.showPeekDisplay && !await api.showPeekDisplay(c.displayId, c.edge)) return;
         if (edgeSide === key && edgeKey(cursor) === key) openPeek(c.edge, cursor.y); // @pet-tip peek:edge 책갈피가 접혀 있을 때 최근 메모가 궁금하면 가장자리 미리보기를 켜고 화면 왼쪽이나 오른쪽 끝에 커서를 잠깐 두어
       }, +S.settings.peekDelay || DEFAULTS.peekDelay);
     }
@@ -1875,6 +1935,7 @@ async function openSettings() {
     characterBusy = true;
     try {
       const makePet = api.petControls && image && hasPremiumMemo();
+      const newTheme = image && await window.MemoThemes.paletteFromPortrait(image);
       const petId = image ? null : petIdFor(id);
       if (api.petControls && (makePet || petId)) {
         render();
@@ -1889,12 +1950,15 @@ async function openSettings() {
         petVisible = state.present;
       }
       if (image) {
+        portraitTheme = newTheme;
         st.customChar = image;
         if (!makePet) delete st.customPetId;
         maker = null;
       }
       selectCharacter(id);
       save();
+    } catch (err) {
+      toast({ title:'캐릭터를 적용하지 못했어요', body:err.message, ttl:4000 });
     } finally {
       characterBusy = false;
       render();
@@ -2038,6 +2102,7 @@ async function openSettings() {
         filePicker({ cls: 'charpick' + (st.character === 'custom' ? ' on' : ''), label: '내 이미지로 캐릭터 만들기', multiple: false, onFiles: pickChar },
           h('span', { class: 'cv', html: st.customChar ? C.charHTML('custom', st.customChar) : ico('image', 26) }), st.customChar ? '내 사진 바꾸기' : '내 사진으로')),
       makerUI(),
+      st.customChar && st.character !== 'custom' ? h('button', { class:'btn', type:'button', disabled:characterBusy, onclick:() => chooseCharacter('custom') }, '내 사진 테마 다시 쓰기') : null,
       h('p', { class: 'note' }, '캐릭터를 고르면 메모 테마도 함께 바뀌어요.'),
       voiceFor()?.description ? h('p', { class: 'note' }, voiceFor().description) : null,
       h('div', { class: 'row' }, h('label', {}, '이름'), h('input', { type: 'text', maxlength: '8', value: st.petName, placeholder: C.character(st.character).name, oninput: (e) => { st.petName = e.target.value; save(); } })),
@@ -2047,6 +2112,7 @@ async function openSettings() {
         dockFolded = false; api.applySettings({ modeOverride: st.modeOverride }); applyMode();
       })),
       h('p', { class: 'note' }, '우클릭하면 책갈피가 열리고 닫혀요. 오른쪽 버튼을 1초 누르면 오늘 브리핑을 볼 수 있어요.'),
+      info.platform === 'darwin' && h('p', { class: 'note' }, 'Mac에서는 Control을 누른 채 펫을 클릭해도 우클릭이 돼요. 집중 모드는 화면 위 메뉴 막대의 PeeKit 아이콘에서 켜고 끌 수 있어요.'),
       h('div', { class: 'row' }, h('label', { style: 'min-width:96px' }, '가장자리 미리보기'), settingControl('peek', [[true, '켜기'], [false, '끄기']])),
       h('div', { class: 'row' }, h('label', {}, '미리보기 속도'), settingControl('peekDelay', [[200, '0.2초'], [600, '0.6초'], [1000, '1초 (기본)']])),
       h('div', { class: 'row' }, h('label', {}, '펫 크기'), settingControl('petSize', [56, 64, 72, 80, 88, 96, 112, 128].map((size) => [size, size + 'px']), () => { applyNoteFont(); api.applySettings({ petSize: st.petSize }); queuePerch(); })),
@@ -2657,6 +2723,7 @@ const letterGreetings = {
   'vintage-teddy':'주인님께, 한 주 동안 애쓰셨습니다. 이번 주 기록을 살펴보았습니다.',
   'block-dino':'이번 주도 제법이구먼. 자네가 남긴 기록을 같이 보세.',
   'pastel-octopus':'이번 주도 수고 많았어요. 여덟 팔로 소중히 모은 소식을 전해요!',
+  'coral-otter':'물가에서 조약돌 줍듯 한 주의 메모를 모았다요. 편지에 담아 보낸다요.',
   'basic-memoring':'한 주 동안 차곡차곡 남긴 기록을 편지에 담았어요!',
 };
 function deliverWeeklyLetter(now) {
@@ -3039,6 +3106,7 @@ function placeBookmarkPet() {
   handoffPerch(pet, species || null);
 }
 function bindGlobal() {
+  $('#dock').addEventListener('scroll', updateCoveredCounts, { passive:true });
   const perch = h('button', { id: 'bookmark-pet', hidden: true, type: 'button',
     'aria-label': '책갈피 닫기 · 오른쪽 버튼을 길게 눌러 브리핑 듣기', onclick: () => togglePetBookmarks() });
   const wallCanvas = document.createElement('canvas');
@@ -3200,6 +3268,10 @@ async function boot() {
   if (loaded) delete loaded._recoveryNotice;
   const firstRun = !(loaded && Array.isArray(loaded.notes));
   S = normalize(firstRun ? seed() : loaded);
+  if (S.settings.customChar) {
+    try { portraitTheme = await window.MemoThemes.paletteFromPortrait(S.settings.customChar); }
+    catch { portraitTheme = null; }
+  }
   for (const n of S.notes) if (n.sectionId === undefined) { n.sectionId = guessSection(n); n.secManual = false; } // 섹션이 생기기 전 메모
   keys = await api.keyStatus().catch(() => keys);
   if (!Number.isInteger(S.settings.petVolume) || S.settings.petVolume < 0 || S.settings.petVolume > 100) S.settings.petVolume = DEFAULTS.petVolume;

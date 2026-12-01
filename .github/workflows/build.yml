@@ -29,6 +29,39 @@ jobs:
         env:
           # 인증서 없이 빌드: Windows는 서명 안 함, macOS는 package.json의 identity "-" 로 임시(ad-hoc) 서명
           CSC_IDENTITY_AUTO_DISCOVERY: ${{ runner.os == 'Windows' && 'false' || 'true' }}
+      - name: Verify Mac disk images and start the native package
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./package.json').version")
+          mount="$RUNNER_TEMP/peekit-mounted"
+          mkdir -p "$mount"
+          for arch in arm64 x64; do
+            hdiutil attach "dist/PeeKit-$version-mac-$arch.dmg" -readonly -nobrowse -mountpoint "$mount"
+            bundle="$mount/PeeKit.app/Contents"
+            cpu=$arch
+            if [[ "$cpu" == x64 ]]; then cpu=x86_64; fi
+            lipo "$bundle/MacOS/PeeKit" -verify_arch "$cpu"
+            test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$bundle/Info.plist")" = "$version"
+            if [[ "$cpu" == "$(uname -m)" ]]; then
+              profile=$(mktemp -d)
+              echo '{"notes":[],"settings":{"launchAtLogin":false}}' > "$profile/data.json"
+              MIKKANG_USER_DATA="$profile" "$bundle/MacOS/PeeKit" &
+              pid=$!
+              trap 'kill "$pid" 2>/dev/null || true' EXIT
+              for _ in {1..60}; do
+                kill -0 "$pid"
+                if node -e 'process.exit(require(process.argv[1]).settings.character ? 0 : 1)' "$profile/data.json"; then break; fi
+                sleep 1
+              done
+              node -e 'if (!require(process.argv[1]).settings.character) process.exit(1)' "$profile/data.json"
+              kill "$pid"
+              wait "$pid" || true
+              trap - EXIT
+            fi
+            hdiutil detach "$mount"
+          done
       - name: Check Windows standalone startup and pet files after reopening
         if: runner.os == 'Windows'
         shell: pwsh

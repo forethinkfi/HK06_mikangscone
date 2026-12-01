@@ -103,6 +103,7 @@
   font:var(--shelf-label-font); font-variant-numeric:tabular-nums;
 }
 .side-right .section-count { right:100%; border-radius:4px 0 0 4px; }
+#dock .section-count[data-covered] { visibility:hidden; }
 .side-left .section-count { left:100%; border-radius:0 4px 4px 0; }
 .shelf-group:has(.shelf-more) { display:grid; grid-template-areas:"notes section" "notes more"; grid-template-columns:max-content max-content; grid-template-rows:max-content 1fr; row-gap:2px; }
 .side-left .shelf-group:has(.shelf-more) { grid-template-areas:"section notes" "more notes"; }
@@ -194,7 +195,7 @@
 
 /* Content-matched stationery for both memo editors. */
 #stage .sheet[data-matched-paper] .card {
-  background: var(--pc); color: var(--pi); border-radius: var(--matched-radius);
+  background: var(--pc); color: var(--pi); border-radius: var(--matched-radius, 10px);
   border: 1px solid var(--pt);
 }
 #stage .sheet[data-matched-paper] .card :is(.backing,.paper,.clip,.orn) { display:none; }
