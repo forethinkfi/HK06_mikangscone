@@ -37,7 +37,7 @@ export function saveImagePet(source: string) {
   return id;
 }
 
-export function runPetMenuAction(action: unknown, select: (id: string) => void, dismiss: (id: string) => void, hide: () => void, openRecent: () => void) {
+export function runPetMenuAction(action: unknown, select: (id: string) => void, dismiss: (id: string) => void, hide: () => void, openAction: (target: 'recent-note' | 'toggle-pet-mute') => void) {
   if (!action || typeof action !== 'object' || !('kind' in action)) return;
   try {
     switch (action.kind) {
@@ -49,7 +49,7 @@ export function runPetMenuAction(action: unknown, select: (id: string) => void, 
       case 'dismiss':
         if ('id' in action && typeof action.id === 'string') dismiss(action.id);
         break;
-      case 'recent-note': openRecent(); break;
+      case 'recent-note': case 'toggle-pet-mute': openAction(action.kind); break;
       case 'hide': hide(); break;
       case 'quit': app.quit(); break;
     }

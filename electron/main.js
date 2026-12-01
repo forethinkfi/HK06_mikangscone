@@ -76,7 +76,7 @@ function createOverlay() {
   }
   win.setIgnoreMouseEvents(true, { forward: true });
   win.loadFile(path.join(__dirname, '..', 'src', 'index.html'), { query: { demo: DEMO ? '1' : '' } });
-  win.once('ready-to-show', () => { win.showInactive(); placeOverlay(); });
+  win.once('ready-to-show', () => { if (!overlaysSuppressed) win.showInactive(); placeOverlay(); });
   win.on('blur', () => send('win-blur'));
   win.on('closed', () => {
     win = null;
@@ -126,9 +126,28 @@ ipcMain.handle('win:peek-display', (event, id, side) => {
   return true;
 });
 
+let overlaysSuppressed = false;
+const hidePreferences = { hideForGames:true, hideForBrowserFullscreen:true, hideForPlayerFullscreen:true };
+let foreground = {};
+function syncForegroundVisibility() {
+  const active = !!(foreground.game && hidePreferences.hideForGames ||
+    foreground.fullscreen && (foreground.browser && hidePreferences.hideForBrowserFullscreen ||
+      foreground.videoPlayer && hidePreferences.hideForPlayerFullscreen));
+  if (active === overlaysSuppressed) return;
+  overlaysSuppressed = active;
+  petControls?.setForegroundSuppressed(active);
+  if (win && !win.isDestroyed()) {
+    if (active) win.hide();
+    else win.showInactive();
+  }
+}
 function startForegroundWatch() {
   const ownPids = () => app.getAppMetrics().map((m) => m.pid).concat(process.pid);
-  return watchForeground((info) => send('fg', info), ownPids, down => {
+  return watchForeground((info) => {
+    foreground = info;
+    syncForegroundVisibility();
+    send('fg', info);
+  }, ownPids, down => {
     windowsMouseDown = down;
     publishCursor();
   });
@@ -261,7 +280,7 @@ overlayOn('win:memo-region', (_event, rects) => {
   if (memoRegionActive) setInteractive(true);
 });
 overlayOn('win:interactive', (_e, on) => setInteractive(memoRegionActive || !!on));
-overlayOn('win:focus', () => { if (IS_MAC) app.focus({ steal: true }); win.focus(); });
+overlayOn('win:focus', () => { if (overlaysSuppressed) return; if (IS_MAC) app.focus({ steal: true }); win.focus(); });
 overlayOn('win:release', () => { if (IS_WIN) win.blur(); });
 overlayHandle('app:info', () => ({ platform: process.platform, version: app.getVersion().replace(/\+(\d+)$/, '.$1'), demo: DEMO, args: ARGS, proPreview: !app.isPackaged || DEMO }), null);
 ipcMain.handle('memo-pet:visible', (event, visible) => {
@@ -299,6 +318,10 @@ ipcMain.on('pet:perch', (event, id, anchor) => {
 overlayOn('app:quit', () => app.quit());
 ipcMain.on('settings:apply', (event, s) => {
   if (!s || typeof s !== 'object' || !fromOverlay(event)) return;
+  for (const key of Object.keys(hidePreferences)) {
+    if (typeof s[key] === 'boolean') hidePreferences[key] = s[key];
+  }
+  syncForegroundVisibility();
   if (typeof s.petPasteHint === 'boolean') petControls?.setPasteHint(s.petPasteHint);
   if (typeof s.petGuides === 'boolean') {
     petGuides = s.petGuides;

@@ -79,7 +79,7 @@ function watchActiveSpecies(speciesId: string, publish: (scene: SpeciesConfig) =
 export function startPet(notifyVisibilityChange: () => void, openBookmarks: (anchor: Rect & { species?: string }) => void, onMenuSelection: (id: string, portrait?: string) => void, requestBriefing: (id: string) => void,
   onPhotos: (photos: DroppedPhoto[], newMemo?: boolean) => void,
   onPhotoError: (message: string) => void,
-  openOverview: (target?: 'recent-note') => void, onContent: (content: { imageUrl: string; text: string }) => void,
+  openOverview: (target?: 'recent-note' | 'toggle-pet-mute') => void, onContent: (content: { imageUrl: string; text: string }) => void,
   onSpeciesChanged?: () => void) {
   onVisibilityChange = notifyVisibilityChange;
   registerAssetProtocolHandler();
@@ -201,7 +201,7 @@ export function startPet(notifyVisibilityChange: () => void, openBookmarks: (anc
         const portrait = /^image-[a-f0-9]{12}$/.test(id) && fs.existsSync(file)
           ? 'data:image/png;base64,' + fs.readFileSync(file).toString('base64') : undefined;
         onMenuSelection(id, portrait);
-      }, dismissPet, () => setPetVisible(false), () => openOverview('recent-note'));
+      }, dismissPet, () => setPetVisible(false), openOverview);
     }
   });
   ipcMain.on(IPC.DROP_CONTENT, (event, content) => {
@@ -261,6 +261,7 @@ export function startPet(notifyVisibilityChange: () => void, openBookmarks: (anc
     setPetVisible(true);
   };
   return {
+    setForegroundSuppressed(active: boolean) { windowManager.setForegroundSuppressed(active); },
     setPasteHint(enabled: boolean) {
       pasteHint = enabled;
       if (rendererReady && !window.isDestroyed()) publishPasteHint();

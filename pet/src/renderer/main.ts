@@ -466,7 +466,7 @@ async function main(): Promise<void> {
       schedule();
     }
   });
-  window.petAPI.onVolumeChanged(setPetSoundVolume);
+  window.petAPI.onVolumeChanged(percent => { petMenu.muted = percent === 0; setPetSoundVolume(percent); });
   window.petAPI.onSizeChanged((size) => {
     if (size === petSize) return;
     petSize = size;

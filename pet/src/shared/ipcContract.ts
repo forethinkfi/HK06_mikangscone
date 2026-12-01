@@ -40,7 +40,7 @@ export const IPC = {
 } as const;
 
 export type SceneCommand = 'demo' | 'quiet' | 'toy' | 'toggle-focus';
-export type PetMenuAction = { kind: 'select' | 'dismiss'; id: string } | { kind: 'hide' | 'quit' | 'recent-note' };
+export type PetMenuAction = { kind: 'select' | 'dismiss'; id: string } | { kind: 'hide' | 'quit' | 'recent-note' | 'toggle-pet-mute' };
 export interface PetMenuSpecies { id: string; label: string; selected: boolean; visible: boolean; dismissed: boolean }
 
 export interface DroppedPhoto { name: string; type: string; bytes: ArrayBuffer }

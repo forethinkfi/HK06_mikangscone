@@ -1,6 +1,10 @@
 type Mark = [path: string, fill?: string];
 
 export const menuIcons = {
+  sound: [
+    ['M12 28 L23 28 L36 17 L36 53 L23 42 L12 42Z', '#f7ecd7'],
+    ['M43 27 Q51 35 43 43 M49 20 Q63 35 49 50'],
+  ],
   note: [
     ['M16 13 L55 13 L55 47 L44 58 L16 58Z', '#f7ecd7'],
     ['M44 58 L44 47 L55 47 M23 26 L47 26 M23 34 L43 34 M23 42 L35 42'],

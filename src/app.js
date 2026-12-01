@@ -202,6 +202,7 @@ const DEFAULTS = {
   character: C.defaultId, petName: '', customChar: '', side: 'right',
   modeOverride: 'auto', peek: true, peekDelay: 1000,
   autoOrganize: true, preDeadline: 60, preNormal: 10, morningBrief: true, petScheduleBrief: true, petNoteChatter: 'local', petGuides: true, petPasteHint: true,
+  hideForGames:true, hideForBrowserFullscreen:true, hideForPlayerFullscreen:true,
   usageStats: false, launchAtLogin: true, weatherCity: '서울', themePack: window.__defaultThemePack || 'basic',
   letterDay: 5, letterTime: '17:00', petSize: 72, petVolume: 90, noteFontSize: 15, proPreview: false,
 };
@@ -436,7 +437,7 @@ function renderTabs() {
           'aria-label':`${x.name}의 나머지 메모 ${list.length-2}개`,
           title:`나머지 메모 ${list.length-2}개`,
           onclick:()=>{shelfQuery='';shelfListId=shelfListId===x.id?null:x.id;renderTabs();$('.shelf-list input')?.focus();}},'+'+(list.length-2)));
-        if(shelfListId===x.id) renderShelfList(x,list.slice(2));
+        if(shelfListId===x.id) renderShelfList(x,list);
       }
     }
   }
@@ -497,6 +498,11 @@ function restoreEntries(entries) {
   S.notes = restoring.concat(S.notes);
   save(); renderTabs();
   if (modalKind === 'board') renderBoard();
+  if (restoring.length === 1) {
+    const note = restoring[0];
+    toast({ title: displayTitle(note) + ' 메모를 ' + secOf(note).name + '에 복원했어요.',
+      actions: [{ label: '열기', run: () => openNote(note.id) }], ttl: 6000 });
+  } else if (restoring.length) toast({ title: '메모 ' + restoring.length + '개를 복원했어요.', ttl: 5000 });
 }
 
 const memoTabFeatures = [
@@ -505,6 +511,10 @@ const memoTabFeatures = [
 ];
 function bindMemoTab(tab, note) {
   for (const feature of memoTabFeatures) feature.bind(tab, note);
+}
+function fullscreenPreferences() {
+  const { hideForGames, hideForBrowserFullscreen, hideForPlayerFullscreen } = S.settings;
+  return { hideForGames, hideForBrowserFullscreen, hideForPlayerFullscreen };
 }
 function memoFeatureSettings() {
   return { memoTips: memoTabFeatures.map(({ id, instruction }) => ({ id, instruction })), overviewCards: visibleOverviewCards() };
@@ -576,12 +586,16 @@ function setTabText(n) { const b = $(`.tab[data-id="${n.id}"] .k`); if (b) b.tex
 const noteHash = (n) => n.title + '\u0001' + n.text + '\u0001' + n.photos.length;
 const pendingPhotos = new Map();
 let quitAfterPhotos = false;
-function commitCurrent(n = openId && byId(openId)) {
+function commitCurrent(n = openId && byId(openId), quickSave = false) {
   if (!n) return;
   if (isEmpty(n)) { if (pendingPhotos.has(n)) return; S.notes = S.notes.filter((x) => x !== n); return; }
   if (!memoTitle(n).trim() && n.text.trim()) n.keyword = P.guessKeyword(n.text, '');
   if (!n.summary.length && n.text.trim()) n.summary = P.summarize(n.text);
-  if (!n.secManual && !secIdOf(n)) { const g = guessSection(n); if (g) n.sectionId = g; }
+  const previousSection = secIdOf(n);
+  if (!n.secManual && !previousSection) n.sectionId = guessSection(n);
+  if (quickSave || previousSection !== secIdOf(n) || (!n.secManual && !previousSection && !filingNotices.has(n))) {
+    showFilingNotice(n, quickSave);
+  }
   // 자동화: 내용이 바뀐 채로 접으면 비서가 알아서 정리하고 알람까지 맞춘다
   if (S.settings.autoOrganize && (n.text.trim() || (canOrganize() && n.photos.length)) && n.orgHash !== noteHash(n)) organizeNote(n, { auto: true });
 }
@@ -977,12 +991,16 @@ function renderCard(n) {
 }
 
 /** 메모지 위쪽의 '분류' 고르기. 새 섹션도 바로 만들 수 있다. */
-function sectionPicker(n) {
+function sectionPicker(n, onChange) {
   const wrap = h('span', { class: 'secpick' });
-  const setSec = (id) => { n.sectionId = id; n.secManual = true; openSec = id; save(); renderTabs(); draw(); };
+  const setSec = (id) => {
+    if (!byId(n.id)) return;
+    n.sectionId = id; n.secManual = true; openSec = id;
+    save(); renderTabs(); draw(); onChange?.();
+  };
   function draw() {
     const x = secOf(n), c = secColor(x);
-    const sel = h('select', { class: 'secsel', 'aria-label': '분류(섹션)', title: '이 메모를 넣을 섹션', style: `--tc:${c.bg};--ti:${c.ink}`,
+    const sel = h('select', { class: 'secsel', 'aria-label': '분류(섹션)', title: !n.secManual && !secIdOf(n) ? '메모를 접으면 내용에 맞춰 자동 분류해요.' : '이 메모를 넣을 섹션', style: `--tc:${c.bg};--ti:${c.ink}`,
       onchange: (e) => {
         if (e.target.value !== '__new') { setSec(e.target.value); return; }
         const fin = (ok) => { if (!inp.isConnected) return; const ns = ok ? addSection(inp.value) : null; if (ns) setSec(ns.id); else draw(); };
@@ -991,8 +1009,9 @@ function sectionPicker(n) {
           onblur: () => setTimeout(() => fin(true), 120) });
         wrap.replaceChildren(inp); inp.focus();
       } },
+      !onChange && !n.secManual && !secIdOf(n) ? h('option', { disabled:true, selected:true }, '접으면 자동 분류') : null,
       S.sections.map((y) => h('option', { value: y.id, selected: y.id === secIdOf(n) }, y.name)),
-      h('option', { value: '', selected: secIdOf(n) === '' }, '분류 없음'),
+      h('option', { value: '', selected: !secIdOf(n) && (!!onChange || n.secManual) }, '분류 없음'),
       h('option', { value: '__new' }, '＋ 새 섹션 만들기…'));
     wrap.replaceChildren(iel('folder', 14), sel);
   }
@@ -1369,29 +1388,83 @@ function tick() {
   if (dirty) { save(); renderTabs(); refreshAgenda(); }
 }
 function openTutorial() {
-  if ($('#peekit-guide')) return;
+  const previousGuide = $('#peekit-guide');
+  if (previousGuide?.open) return;
+  previousGuide?.remove();
   const mod = info.platform === 'darwin' ? '⌘' : 'Ctrl';
   const steps = [
-    ...(api.petControls ? [['책갈피 열기', 'tutorial/shelf.png', '문어 옆에 마우스 오른쪽 버튼이 강조되고 옆에 책갈피가 펼쳐진 모습', '바탕화면 펫을 우클릭하면 책갈피가 열려요.']] : []),
-    ['첫 메모 쓰기', 'tutorial/write.png', '책갈피의 플러스 버튼과 회의 자료 준비라고 적은 메모', '책갈피의 +를 눌러 쓰고, ' + mod + '+Enter로 접으세요.'],
-    ...(api.petControls ? [['복사한 내용을 펫에게 건네기', 'tutorial/paste.png', '받을 준비를 한 문어와 복사한 글이 담긴 메모', '글이나 사진을 복사하고 펫 위에서 잠깐 기다린 뒤 ' + mod + '+V를 누르세요.']] : []),
-    ['책갈피에서 다시 열기', 'tutorial/reopen.png', '업무 섹션 옆에 펼쳐진 회의자료 책갈피와 해당 메모', '큰 책갈피를 펼치고, 읽고 싶은 메모의 작은 책갈피를 누르세요.'],
-    ['메모 찾고 일정 확인하기', 'tutorial/find.png', '회의를 입력한 검색창과 날짜별로 일정을 고르는 주간 달력', '전체보기에서 단어로 메모를 찾거나, 달력의 날짜를 눌러 일정을 보세요.'],
+    ...(api.petControls ? [{
+      title:'펫에서 책갈피 열기', image:'tutorial/shelf.png', alt:'문어를 우클릭해 펼친 책갈피',
+      tips:[
+        ['책갈피 열고 닫기', '펫 위에서 마우스 오른쪽 버튼을 짧게 누르세요. 다시 누르면 접혀요.'],
+        ['오늘 일정 확인', '같은 오른쪽 버튼을 1초간 누르면 펫이 오늘 브리핑을 보여줘요.'],
+        ['다른 앱에서 열기', mod + '+Shift+M을 누르면 펫을 찾지 않고도 책갈피를 펼칠 수 있어요.'],
+      ],
+    }] : []),
+    {
+      title:'첫 노트 쓰고 이어 쓰기', image:'tutorial/write.png', alt:'책갈피의 플러스 버튼과 회의 자료 준비라고 적은 노트',
+      tips:[
+        ['첫 노트 쓰기', '책갈피의 +를 눌러 본문을 입력하세요.'],
+        ['다음 노트 만들기', '작성 중에 ' + mod + '+Enter를 누르면 쓰던 내용이 남고 새 노트에 커서가 놓여요.'],
+        ['접고 분류하기', 'Esc로 현재 노트를 접으세요. 자동 분류된 위치는 알림에서 확인하고 ‘분류 변경’으로 바꿀 수 있어요.'],
+      ],
+    },
+    ...(api.petControls ? [{
+      title:'글이나 사진을 펫에게 건네기',
+      tips:[
+        ['새 메모로 받기', '위 두 방법으로 펫에게 건네면 글이나 사진이 새 메모로 열려요.'],
+        ['기존 메모에 사진 더하기', '사진 파일을 붙일 메모의 작은 책갈피 위에 끌어다 놓으세요.'],
+      ],
+    }] : []),
+    {
+      title:'책갈피에서 다시 찾고 정리하기', image:'tutorial/reopen.png', alt:'업무 섹션을 펼쳐 회의자료 메모를 연 모습',
+      tips:[
+        ['섹션 펼치기', '업무처럼 큰 책갈피를 누른 뒤, 그 옆의 작은 책갈피를 눌러 메모를 여세요.'],
+        ['섹션 안에서 찾기', '메모가 세 개 이상이면 +숫자가 나타나요. 누르고 단어를 입력하면 그 섹션의 모든 메모에서 찾아요.'],
+        ['버리기와 복원', '작은 책갈피를 위로 끌어 ‘버리기’가 보일 때 놓으세요. 실수했다면 전체보기의 휴지통에서 복원할 수 있어요.'],
+      ],
+    },
+    {
+      title:'전체보기에서 메모와 일정 살피기', image:'tutorial/find.png', alt:'메모 검색창과 날짜별 일정을 고르는 달력',
+      tips:[
+        ['메모 검색과 고정', '책갈피에서 전체보기를 열고 검색창에 단어를 입력하세요. 자주 보는 메모는 핀을 누른 뒤 ‘고정한 메모’로 모아 보세요.'],
+        ['일정 확인', '일정 달력에서 날짜를 누르면 그날의 일정이 보여요. ‘월간 보기’로 바꾸면 다음 주 일정도 찾기 쉬워요.'],
+        ...(api.mergeCandidates ? [['비슷한 메모 합치기', 'AI를 연결했다면 ‘비슷한 메모 찾기’를 누르세요. 합칠 쌍만 체크하고 같은 자리의 ‘정리하기’를 누르면 돼요.']] : []),
+      ],
+    },
   ];
   let page = 0;
   const progress = h('small');
   const title = h('h2', { id:'guide-step', tabindex:'-1' });
-  const instruction = h('p');
+  const instruction = h('dl', { class:'guide-tips' });
   const illustration = h('img', { class:'guide-illustration', width:580, height:220 });
+  const petArt = () => h('span', { class:'guide-pet', html:C.charHTML(S.settings.character, S.settings.customChar) });
+  const methods = h('div', { class:'guide-methods' },
+    h('section', {}, h('h3', {}, '직접 건네기'),
+      h('div', { class:'guide-gesture', 'aria-hidden':'true' }, iel('image', 28), '→', petArt()),
+      h('p', {}, '선택한 글이나 사진 파일을 마우스로 끌어 펫 위에 놓으세요.')),
+    h('section', {}, h('h3', {}, '복사해서 붙여넣기'),
+      h('div', { class:'guide-gesture', 'aria-hidden':'true' }, petArt(), h('kbd', {}, mod + '+V')),
+      h('p', {}, '글이나 사진을 복사하고, 펫 위에 마우스를 잠시 올린 뒤 ' + mod + '+V를 누르세요.')));
   const back = h('button', { type:'button', class:'btn', onclick:() => show(page - 1) }, '이전');
   const next = h('button', { type:'button', class:'btn', onclick:() => page === steps.length - 1 ? dialog.close() : show(page + 1) });
   const dialog = h('dialog', { id:'peekit-guide', 'aria-label':'PeeKit 사용법' },
     h('header', {}, progress, h('button', { type:'button', class:'btn', onclick:() => dialog.close() }, '닫기')),
-    title, illustration, instruction, h('footer', {}, back, next));
+    h('div', { class:'guide-content' }, title, illustration, methods, instruction), h('footer', {}, back,
+      h('button', { type:'button', class:'btn primary', onclick:() => {
+        dialog.close('write');
+        if (modalKind === 'settings') closeSettings();
+        newNote();
+      } }, '첫 메모 써보기'), next));
   function show(index) {
     page = index;
     progress.textContent = 'PeeKit 사용법 · ' + (page + 1) + ' / ' + steps.length;
-    [title.textContent, illustration.src, illustration.alt, instruction.textContent] = steps[page];
+    const { title:heading, image:src, alt, tips } = steps[page];
+    title.textContent = heading;
+    instruction.replaceChildren(...tips.map(([label, text]) => h('div', {}, h('dt', {}, label), h('dd', {}, text))));
+    dialog.querySelector('.guide-content').scrollTop = 0;
+    illustration.hidden = !src; methods.hidden = !!src;
+    if (src) { illustration.src = src; illustration.alt = alt; }
     back.disabled = page === 0;
     next.textContent = page === steps.length - 1 ? '완료' : '다음';
     title.focus();
@@ -1587,7 +1660,9 @@ async function organizeNote(n, { auto }) {
       if (S.settings.autoOrganize && openId !== n.id) queueMicrotask(() => organizeNote(n, { auto: true }));
       return;
     }
+    const previousSection = secIdOf(n);
     const added = applyResult(n, r);
+    if (!n.secManual && previousSection !== secIdOf(n)) showFilingNotice(n);
     n.orgHash = r.src === 'local' && canOrganize() ? '' : noteHash(n);
     save();
     if (openId === n.id) renderCard(n);
@@ -1964,7 +2039,7 @@ async function openSettings() {
       render();
     }
   };
-  const settingLabels = { usageStats: '사용 통계 공유', side: '책갈피 위치', modeOverride: '표시 방식', peek: '가장자리 미리보기', peekDelay: '미리보기 속도', petSize: '펫 크기', petVolume: '펫 효과음', noteFontSize: '메모 글자 크기', proPreview: 'Pro 미리보기', autoOrganize: '메모를 접으면 자동 정리', preDeadline: '마감 미리 알림', preNormal: '일정 미리 알림', morningBrief: '아침 브리핑', petScheduleBrief: '펫 일정 안내', petNoteChatter: '메모 이야기', petGuides: '펫 기능 설명', petPasteHint: '펫 위 붙여넣기 안내', launchAtLogin: '컴퓨터 켤 때 실행' };
+  const settingLabels = { hideForGames:'게임 중 숨기기', hideForBrowserFullscreen:'브라우저 전체화면에서 숨기기', hideForPlayerFullscreen:'동영상 플레이어 전체화면에서 숨기기', usageStats: '사용 통계 공유', side: '책갈피 위치', modeOverride: '표시 방식', peek: '가장자리 미리보기', peekDelay: '미리보기 속도', petSize: '펫 크기', petVolume: '펫 효과음', noteFontSize: '메모 글자 크기', proPreview: 'Pro 미리보기', autoOrganize: '메모를 접으면 자동 정리', preDeadline: '마감 미리 알림', preNormal: '일정 미리 알림', morningBrief: '아침 브리핑', petScheduleBrief: '펫 일정 안내', petNoteChatter: '메모 이야기', petGuides: '펫 기능 설명', petPasteHint: '펫 위 붙여넣기 안내', launchAtLogin: '컴퓨터 켤 때 실행' };
   const settingControl = (key, opts, after) => {
     const label = settingLabels[key];
     const update = value => { st[key] = value; save(); after?.(); };
@@ -2009,7 +2084,7 @@ async function openSettings() {
     if (characterBusy) return;
     for (const key of [...Object.keys(settingLabels), 'petName', 'weatherCity', 'letterDay', 'letterTime']) st[key] = DEFAULTS[key];
     dockFolded = false;
-    applyNoteFont(); api.applySettings({ ...memoFeatureSettings(), petPasteHint: st.petPasteHint, petGuides: st.petGuides, petSize: st.petSize, petVolume: st.petVolume, launchAtLogin: st.launchAtLogin, modeOverride: st.modeOverride, proPreview: st.proPreview });
+    applyNoteFont(); api.applySettings({ ...fullscreenPreferences(), ...memoFeatureSettings(), petPasteHint: st.petPasteHint, petGuides: st.petGuides, petSize: st.petSize, petVolume: st.petVolume, launchAtLogin: st.launchAtLogin, modeOverride: st.modeOverride, proPreview: st.proPreview });
     applySide(); applyMode(); queuePerch();
     renderTabs();
     refreshOpenCards();
@@ -2094,7 +2169,13 @@ async function openSettings() {
     const panelScroll = m.querySelector('.panel')?.scrollTop || 0;
     const panel = h('div', { class: 'panel settings-panel', role: 'dialog', 'aria-label': '설정' },
       h('header', { class: 'settings-head' }, h('h3', {}, '설정'), h('button', { class: 'btn', type: 'button', disabled: characterBusy, onclick: confirmReset }, '기본값으로'), h('button', { class: 'btn icon', type: 'button', 'aria-label': '닫기', onclick: returnToDashboard, html: ico('x', 16) })),
-      h('button', { class:'btn', type:'button', onclick:openTutorial }, 'PeeKit 사용법'),
+      h('nav', { class:'settings-jumps', 'aria-label':'설정 바로가기' },
+        [['pet','펫·소리'], ['memo','메모·알림'], ['connections','외부 연결']].map(([id,label]) =>
+          h('button', { class:'btn', type:'button', onclick:() => {
+            const heading = $('#settings-' + id);
+            heading.focus({ preventScroll:true }); heading.scrollIntoView({block:'start'});
+          } }, label))),
+      h('button', { class:'btn', type:'button', onclick:openTutorial }, '튜토리얼 다시 보기'),
       h('h4', {}, 'AI 비서 · 데스크톱 펫'),
       h('div', { class: 'chars' },
         C.ORDER.map((id) => h('button', { type: 'button', disabled: characterBusy, 'aria-pressed': String(st.character === id), onclick: () => chooseCharacter(id) },
@@ -2116,6 +2197,17 @@ async function openSettings() {
       h('div', { class: 'row' }, h('label', { style: 'min-width:96px' }, '가장자리 미리보기'), settingControl('peek', [[true, '켜기'], [false, '끄기']])),
       h('div', { class: 'row' }, h('label', {}, '미리보기 속도'), settingControl('peekDelay', [[200, '0.2초'], [600, '0.6초'], [1000, '1초 (기본)']])),
       h('div', { class: 'row' }, h('label', {}, '펫 크기'), settingControl('petSize', [56, 64, 72, 80, 88, 96, 112, 128].map((size) => [size, size + 'px']), () => { applyNoteFont(); api.applySettings({ petSize: st.petSize }); queuePerch(); })),
+      info.platform === 'win32' ? h('details', { class:'fullscreen-preferences' },
+        h('summary', {}, '게임·전체화면 상세 설정'),
+        h('p', { class:'note' }, '선택한 화면이 앞에 있으면 펫과 메모를 숨겨요. 다른 창으로 돌아오면 다시 보여요.'),
+        Object.keys(fullscreenPreferences()).map(key =>
+          h('div', { class:'row' }, h('label', {for:key}, settingLabels[key]), (() => {
+            const control = settingControl(key, [[true,'켜기'],[false,'끄기']], () => api.applySettings(fullscreenPreferences()));
+            control.id = key;
+            return control;
+          })())),
+        h('p', { class:'note' }, '브라우저에서는 영상 전체화면과 F11 전체화면에 모두 적용돼요.')) : null,
+      h('h4', { id:'settings-pet', tabindex:'-1' }, '펫·소리'),
       h('div', { class: 'row' }, h('label', {}, '펫 효과음'), settingControl('petVolume', Array.from({ length: 101 }, (_, value) => [value, value === 0 ? '음소거' : value + '%']), () => api.applySettings({ petVolume: st.petVolume }))),
       h('div', { class: 'row' }, h('label', {}, '펫 위 붙여넣기 안내'), settingControl('petPasteHint', [[true, '켜기'], [false, '끄기']], () => api.applySettings({ petPasteHint: st.petPasteHint }))),
       h('div', { class: 'row' }, h('label', { style: 'min-width:96px' }, '펫 기능 설명'), settingControl('petGuides', [[true, '켜기'], [false, '끄기']], () => api.applySettings({ petGuides: st.petGuides }))),
@@ -2137,6 +2229,7 @@ async function openSettings() {
         })) : null,
       h('h4', {}, '섹션 (큰 책갈피)'),
       secManager(),
+      h('h4', { id:'settings-connections', tabindex:'-1' }, '외부 연결'),
       api.calendar ? [
         h('h4', {}, 'Google 캘린더'),
         h('div', { class:'row' },
@@ -2165,7 +2258,7 @@ async function openSettings() {
       h('div', { class: 'row' }, h('label', { for: 'wcity', style: 'min-width:96px' }, '지역'),
         h('input', { type: 'text', id: 'wcity', maxlength: '20', value: st.weatherCity, placeholder: '예: 서울, 부산, 제주', onchange: (e) => { st.weatherCity = e.target.value.trim() || '서울'; save(); } }),
         h('button', { class: 'btn', type: 'button', onclick: () => { closeSettings(); askWeather('오늘 날씨'); } }, '지금 날씨 묻기')),
-      h('h4', {}, '자동 정리 · 알람'),
+      h('h4', { id:'settings-memo', tabindex:'-1' }, '메모·알림'),
       h('div', { class: 'row' }, h('label', { style: 'min-width:96px' }, '메모를 접으면 자동 정리'), settingControl('autoOrganize', [[true, '메모를 접으면 자동으로'], [false, '버튼 누를 때만']])),
       h('div', { class: 'row' }, h('label', { style: 'min-width:96px' }, '마감 미리 알림'), settingControl('preDeadline', [[0, '없음'], [30, '30분 전'], [60, '1시간 전'], [180, '3시간 전'], [1440, '하루 전']])),
       h('div', { class: 'row' }, h('label', { style: 'min-width:96px' }, '일정 미리 알림'), settingControl('preNormal', [[0, '없음'], [10, '10분 전'], [30, '30분 전'], [60, '1시간 전']])),
@@ -2187,7 +2280,7 @@ async function openSettings() {
       h('div', { class: 'row' },
         h('button', { class: 'btn', type: 'button', onclick: () => api.openData() }, '데이터 폴더 열기'),
         h('button', { class: 'btn', type: 'button', onclick: () => api.quit() }, '앱 종료')),
-      h('p', { class: 'note' }, 'Ctrl/⌘ + Shift + M으로 책갈피를 펼치고, 메모에서 Ctrl/⌘ + Enter로 작성을 마치고 접어요.'));
+      h('p', { class: 'note' }, 'Ctrl/⌘ + Shift + M으로 책갈피를 펼치고, 작성 중 Ctrl/⌘ + Enter를 누르면 새 노트가 열려요. Esc로 현재 노트를 접을 수 있어요.'));
     m.replaceChildren(panel);
     panel.scrollTop = panelScroll;
   }
@@ -2290,7 +2383,7 @@ async function findMergeCandidates() {
   if (mergeReview.busy) return;
   const chosen = overviewSelected.size > 0;
   const notes = S.notes.filter(n => (!chosen || overviewSelected.has(n.id)) && (n.text.trim() || n.title.trim()));
-  if (notes.length < 2) { toast({ title: '본문이나 제목이 있는 메모를 두 개 이상 골라 주세요.' }); return; }
+  if (notes.length < 2) { toast({ title: '본문이나 제목이 있는 메모가 두 개 이상 필요해요.', ttl:4500 }); return; }
   const rows = notes.map(n => ({ id: n.id, section: n.sectionId || '', source: mergeSource(n) }));
   rows.sort((a,b) => a.section.localeCompare(b.section) || a.source[0].localeCompare(b.source[0], 'ko'));
   const run = ++mergeReview.run;
@@ -2310,12 +2403,12 @@ async function findMergeCandidates() {
         const items = [batch[p.first], batch[p.second]];
         if (items.some(item => seen.has(item.id))) continue;
         items.forEach(item => seen.add(item.id));
-        mergeReview.pairs.push({ title: p.title.trim().slice(0, 80), items });
+        mergeReview.pairs.push({ selected: true, title: p.title.trim().slice(0, 80), items });
       }
       if (start + batch.length === rows.length) break;
     }
-    mergeReview.message = mergeReview.pairs.length ? '내용을 확인하고 합칠 메모를 선택하세요.' : '합칠 만한 중복 메모를 찾지 못했어요.';
-  } catch (e) { if (mergeReview.run === run) mergeReview.message = e.message; }
+    mergeReview.message = mergeReview.pairs.length ? '정리하기를 누르면 체크한 쌍을 각각 합치고 원본은 휴지통으로 옮겨요.' : '합칠 만한 중복 메모를 찾지 못했어요.';
+  } catch (e) { if (mergeReview.run === run) { mergeReview.pairs = []; mergeReview.message = e.message; } }
   finally {
     if (mergeReview.run === run) {
       mergeReview.busy = false;
@@ -2330,9 +2423,7 @@ function currentMergeNotes(pair) {
 }
 function applyMerge(pair) {
   const notes = currentMergeNotes(pair);
-  if (!notes || notes.some(n => n.id === openId || parkedSheets.has(n.id))) {
-    toast({ title: '메모가 바뀌었어요. 다시 찾아 주세요.' }); return;
-  }
+  if (!notes || notes.some(n => n.id === openId || parkedSheets.has(n.id))) return false;
   const draft = window.MemoMerge.draft(notes, pair.title);
   if (draft.photos.length > MAX_PHOTOS) return;
   const merged = Object.assign(blankNote(draft.sectionId), draft);
@@ -2345,29 +2436,46 @@ function applyMerge(pair) {
     S.trash.unshift({ note, removedAt });
     overviewSelected.delete(note.id);
   }
-  mergeReview.pairs = mergeReview.pairs.filter(p => p !== pair);
-  mergeReview.message = '합친 원본 메모는 휴지통에서 복원할 수 있어요.';
-  save(); renderTabs(); renderBoard(); refreshAgenda();
+  return true;
 }
-function mergeControls(total) {
-  if (!api.mergeCandidates || total < 2) return null;
+function runMergeAction() {
+  if (mergeReview.busy) return;
+  if (!mergeReview.pairs.length) {
+    if (keys.hosted || keys.openai) return findMergeCandidates();
+    toast({ title: 'AI 이용 코드 또는 OpenAI 키를 연결해 주세요.',
+      actions: [{ label: '연결 설정', run: openSettings }], ttl: 6500 });
+    return;
+  }
+  const selected = mergeReview.pairs.filter(p => p.selected);
+  if (!selected.length) return;
+  const count = selected.filter(applyMerge).length;
+  mergeReview.scope = JSON.stringify([...overviewSelected].sort());
+  mergeReview.pairs = mergeReview.pairs.filter(p => !p.selected);
+  mergeReview.message = [
+    count && count + '쌍을 합쳤어요. 원본은 휴지통에서 복원할 수 있어요.',
+    selected.length > count && '변경되었거나 합칠 수 없는 메모는 그대로 두었어요.',
+  ].filter(Boolean).join(' ');
+  save(); renderTabs(); renderBoard();
+}
+function mergeControls() {
   return h('div', { class: 'overview-merge' },
-    total >= 20 && !mergeReview.message ? h('p', {}, '메모가 20개 이상 쌓였어요. 중복된 내용을 정리할까요?') : null,
-    h('button', { class: 'btn', id: 'overview-merge-find', type: 'button', disabled: mergeReview.busy,
-      onclick: () => (keys.hosted || keys.openai) ? findMergeCandidates() : toast({ title: '설정 → AI 연결에서 AI 이용 코드를 등록해 주세요.' }) },
-      overviewSelected.size ? '선택한 메모에서 병합 후보 찾기' : '비슷한 메모 찾기'),
-    h('p', { role: 'status', class: 'overview-muted' }, mergeReview.message),
-    mergeReview.pairs.map(pair => {
+    h('p', { role:'status', class:'overview-muted' }, mergeReview.message),
+    !mergeReview.busy && mergeReview.pairs.map(pair => {
       const notes = currentMergeNotes(pair);
-      if (!notes) return h('p', {}, '변경된 메모가 있어요. 다시 찾아 주세요.');
-      const draft = window.MemoMerge.draft(notes, pair.title);
-      return h('details', {}, h('summary', {}, pair.title),
-        h('ul', {}, notes.map(n => h('li', {}, memoTitle(n) || n.text.slice(0, 40)))),
-        h('p', { style: 'white-space:pre-wrap' }, draft.text),
-        h('p', {}, '사진 ' + draft.photos.length + '장 · 일정 ' + draft.events.length + '개 · ' + secOf(notes[0]).name),
-        draft.photos.length > MAX_PHOTOS ? h('p', {}, '사진이 너무 많아 하나로 합칠 수 없어요.') :
-          h('button', { class: 'btn', type: 'button', onclick: () => applyMerge(pair) }, '합치고 원본 2개 휴지통으로'));
-    }));
+      const draft = notes && window.MemoMerge.draft(notes, pair.title);
+      const eligible = draft && draft.photos.length <= MAX_PHOTOS && notes.every(n => n.id !== openId && !parkedSheets.has(n.id));
+      if (!eligible) pair.selected = false;
+      return h('div', {},
+        h('label', {}, h('input', { type:'checkbox', checked:!!pair.selected, disabled:!eligible,
+          onchange:e => { pair.selected = e.target.checked; refreshOverviewAction(); } }), pair.title),
+        eligible ? h('details', {}, h('summary', {}, '합칠 내용 보기'),
+          h('ul', {}, notes.map(n => h('li', {}, displayTitle(n)))),
+          h('p', { style:'white-space:pre-wrap' }, draft.text),
+          h('p', {}, '사진 ' + draft.photos.length + '장 · 일정 ' + draft.events.length + '개')) :
+          h('p', {}, '메모가 변경되었거나 합칠 수 없어요.'),
+      );
+    }),
+    !mergeReview.busy && mergeReview.pairs.length ? h('button', { type:'button', class:'overview-link', onclick:findMergeCandidates }, '다시 찾기') : null);
 }
 let viewingTrash = false;
 function openBoard(filter, date = new Date()) {
@@ -2434,33 +2542,6 @@ function overviewLayoutEditor(layout) {
     })));
 }
 const eventClock = e => e.allDay ? '종일' : fmtTime(new Date(e.at));
-const summaryNotes = () => S.notes.filter(n => !isEmpty(n)).slice(0, 80).map(n => ({
-  section: secOf(n).name, keyword: n.keyword, title: n.title, text: n.text.slice(0, 600),
-  events: n.events.filter(e => !e.done).map(e => new Date(e.at).getFullYear() + '년 ' + fmtDate(new Date(e.at)) + ' ' + eventClock(e) + ' ' + e.title + (e.deadline ? ' (마감)' : '')),
-}));
-const boardHash = (notes = summaryNotes()) => JSON.stringify([P.isoLocal(new Date()).slice(0,10), S.settings.character, S.notes.filter(n => !isEmpty(n)).length, notes]);
-let boardSummaryBusy = false;
-function boardOverview() {
-  const notes = S.notes.filter((n) => !isEmpty(n)), now = Date.now(), lines = [];
-  const today = todayEvents();
-  lines.push(today.length ? `오늘 할 일 ${today.length}개: ${today.slice(0, 3).map((x) => `${eventClock(x.e)} ${x.e.title}`).join(', ')}${today.length > 3 ? ' 외' : ''}` : '오늘 잡힌 일정은 없어요.');
-  const dls = []; S.notes.forEach((n) => n.events.forEach((e) => { if (e.deadline && !e.done && e.at > now) dls.push(e); })); dls.sort((a, b) => a.at - b.at);
-  if (dls.length) lines.push(`다가오는 마감: ${dls.slice(0, 3).map((e) => `${e.title} (${fmtDate(new Date(e.at))} ${eventClock(e)})`).join(', ')}`);
-  for (const x of [...S.sections, INBOX]) { const l = notesIn(x.id).filter((n) => !isEmpty(n)); if (l.length) lines.push(`[${x.name}] ${l.length}개 · ${l.slice(0, 4).map((n) => memoTitle(n) || '메모').join(', ')}${l.length > 4 ? ' …' : ''}`); }
-  return { head: voiceLine('noteSummary', { notes: notes.length, sections: S.sections.length }, `메모 ${notes.length}개가 섹션 ${S.sections.length}개에 정리돼 있어요.`), lines };
-}
-async function aiBoardSummary(btn) {
-  btn.disabled = true; btn.replaceChildren(iel('sparkle', 14), '요약하는 중…'); setMood('think');
-  boardSummaryBusy = true;
-  const notes = summaryNotes();
-  const hash = boardHash(notes);
-  const voice = voiceFor()?.description || "";
-  const r = keys.anthropic && api.summarize ? await api.summarize({ notes, voice }).catch(() => ({ ok: false })) : { ok: false, reason: 'nokey' };
-  boardSummaryBusy = false;
-  if (r.ok && r.text) { if (hash === boardHash()) S.boardAI = { hash, text: r.text.trim(), at: Date.now() }; save(); }
-  else toast({ title: r.reason === 'nokey' ? 'AI 요약에는 Claude 연결이 필요해요' : 'AI 요약을 하지 못했어요', body: r.error || (r.reason === 'nokey' ? '설정 → AI 연결을 확인해 주세요. 지금은 기본 요약을 보여드려요.' : ''), ttl: 5000 });
-  setMood('idle'); if (modalKind === 'board') renderBoard();
-}
 function boardNote(n) {
   const title = displayTitle(n);
   const excerpt = n.text.trim().replace(/\s+/g, ' ');
@@ -2587,14 +2668,29 @@ function refreshOverviewAction() {
     scope.firstChild.textContent = '선택 ' + overviewSelected.size + '개' + (hidden ? ' · 현재 목록 밖 ' + hidden + '개' : '');
   }
   const find = $('#overview-merge-find');
-  if (find) find.textContent = overviewSelected.size ? '선택한 메모에서 병합 후보 찾기' : '비슷한 메모 찾기';
+  if (find) {
+    const key = JSON.stringify([...overviewSelected].sort());
+    if (mergeReview.scope !== key) {
+      mergeReview.scope = key;
+      if (mergeReview.busy || mergeReview.pairs.length || mergeReview.message) {
+        ++mergeReview.run;
+        Object.assign(mergeReview, {busy:false, pairs:[], message:''});
+        renderBoard(); return;
+      }
+    }
+    const reviewing = !mergeReview.busy && mergeReview.pairs.length > 0;
+    find.textContent = mergeReview.busy ? '찾는 중…' : reviewing ? '정리하기' : '비슷한 메모 찾기';
+    find.disabled = mergeReview.busy || (reviewing ? !mergeReview.pairs.some(p => p.selected) :
+      S.notes.filter(n => (!overviewSelected.size || overviewSelected.has(n.id)) && (n.title.trim() || n.text.trim())).length < 2);
+  }
   const button = $('#overview-organize');
   if (!button) return;
   const selected = [...overviewSelected].map(byId).filter(Boolean);
   const busy = selected.some((n) => organizing.has(n.id));
+  button.hidden = !selected.length;
   button.disabled = selected.length === 0 || busy;
   $('#overview-selection').textContent = busy ? '메모를 정리하고 있어요…' : selected.length
-    ? `선택한 메모 ${selected.length}개에서 요점과 일정을 찾아요.` : '메모 목록에서 정리할 메모를 선택하세요.';
+    ? `선택한 메모 ${selected.length}개에서 요점과 일정을 찾아요.` : '';
 }
 
 function eventsForDate(date, all = S.notes.flatMap(n => n.events.map(e => ({n,e})))) {
@@ -2768,12 +2864,41 @@ function renderLetters() {
       article || h('article',{class:'letter-paper'},h('h2',{},'첫 편지를 기다리는 중이에요'),h('p',{},`매주 ${weekday}요일 ${S.settings.letterTime}에 편지가 도착해요.`)))));
   updateHit();
 }
+let quickSaveToast;
+const filingNotices = new WeakMap();
+function showFilingNotice(n, quickSave = false) {
+  const previous = filingNotices.get(n);
+  previous?.remove();
+  if (quickSave) quickSaveToast?.remove();
+  const section = secOf(n).name;
+  const title = n.secManual ? section + '에 저장했어요.' :
+    secIdOf(n) ? section + '에 자동 분류했어요.' : '분류 없음으로 저장했어요.';
+  const changeSection = () => {
+    if (!byId(n.id)) return;
+    const notice = toast({ title: '메모 분류 변경', body: displayTitle(n),
+      actions: [{ label: '닫기' }] });
+    const picker = sectionPicker(n, () => {
+      notice.remove();
+      if (modalKind === 'board') renderBoard();
+      if (openId === n.id) renderCard(n);
+      showFilingNotice(n);
+    });
+    notice.querySelector('.ta').prepend(picker);
+    picker.querySelector('select').focus();
+    api.focus(); updateHit();
+  };
+  const notice = toast({ title, body: displayTitle(n), ttl: 6500,
+    actions: [{ label: '열기', run: () => openNote(n.id) }, { label: '분류 변경', run: changeSection }] });
+  filingNotices.set(n, notice);
+  if (quickSave || (previous && previous === quickSaveToast)) quickSaveToast = notice;
+}
 function renderBoard() {
+  const editingQuick = document.activeElement?.matches('.overview-quick input');
+  const caret = editingQuick && [document.activeElement.selectionStart, document.activeElement.selectionEnd];
   if (letterView) { renderLetters(); return; }
   if (viewingTrash) { renderTrashBoard(); return; }
-  const m = $('#modal'), ov = boardOverview();
+  const m = $('#modal');
   const previousScroll = $('.overview-grid')?.scrollTop || 0;
-  const ai = S.boardAI && S.boardAI.hash === boardHash() ? S.boardAI : null;
   const live = (id) => notesIn(id).filter((n) => !isEmpty(n));
   const secs = [...S.sections]; if (live('').length) secs.push(INBOX);
   const total = S.notes.filter((n) => !isEmpty(n)).length;
@@ -2784,7 +2909,7 @@ function renderBoard() {
   const quick = h('input', { type: 'text', placeholder: '메모 쓰기', 'aria-label': '빠른 메모', required: true });
   const quickSection = h('select', { class: 'overview-quick-section', 'aria-label': '빠른 메모 섹션' },
     // 기본은 자동 분류: 메모를 정리할 때 내용에 맞는 섹션으로 넣는다.
-    h('option', { value: '' }, '자동 분류'),
+    h('option', { value: '' }, '저장 시 자동 분류'),
     S.sections.map((section) => h('option', { value: section.id }, section.name)));
   if (S.overviewDraft) {
     quick.value = S.overviewDraft.text || '';
@@ -2832,7 +2957,11 @@ function renderBoard() {
         if (S.overviewDraft?.fromCopiedText) note.fromCopiedText = true;
         delete S.overviewDraft;
         S.notes.unshift(note);
-        openNote(note.id);
+        commitCurrent(note, true);
+        S.overviewDraft = { text: '', section: quickSection.value };
+        save(); renderTabs(); renderBoard();
+        $('.overview-quick input')?.focus({ preventScroll: true });
+
       } }, quickSection, quick, h('button', { class: 'overview-icon', type: 'submit', 'aria-label': '메모 추가' }, iel('send', 16)))),
     schedule: overviewSchedule(),
     memos: h('section', { class: 'overview-card' },
@@ -2843,7 +2972,7 @@ function renderBoard() {
             if (!overviewSelecting) overviewSelected.clear();
             renderBoard();
             $('.overview-selection-toggle')?.focus({ preventScroll: true });
-          } }, overviewSelecting ? '선택 취소' : '선택') : null,
+          } }, overviewSelecting ? '선택 취소' : 'AI 정리할 메모 선택') : null,
           h('button', { class: 'btn primary overview-add-note', type: 'button', onclick: () => newNote() }, iel('plus', 14), '메모'))),
       total ? h('div', { class: 'overview-library-tools' }, search,
         h('button', { type: 'button', class: 'overview-pinned-only', 'aria-pressed': String(overviewPinnedOnly), onclick: (e) => {
@@ -2855,23 +2984,18 @@ function renderBoard() {
         h('small', {role:'status'}), h('button', {type:'button', class:'overview-link', onclick:() => {overviewSelected.clear(); renderOverviewNotes(); $('.overview-selection-toggle')?.focus();}}, '선택 해제')), total ? h('small',{id:'overview-result-count',role:'status'}) : null, total ? groups : h('p', { class: 'overview-muted' }, '아직 메모가 없어요.')),
     ai: h('section', { class: 'overview-card overview-ai' },
       h('header', { class: 'overview-row' }, h('h2', {}, 'AI 정리'),
-        h('button', { id: 'overview-organize', class: 'btn primary', type: 'button', onclick: async () => {
+        api.mergeCandidates ? h('button', { id:'overview-merge-find', class:'btn primary', type:'button', onclick:runMergeAction }, '비슷한 메모 찾기') : null),
+      mergeControls(),
+      h('button', { id: 'overview-organize', class: 'btn primary', type: 'button', onclick: async () => {
           const notes = [...overviewSelected].map(byId).filter(Boolean);
           const job = (async () => { for (const note of notes) await organizeNote(note, {}); })();
           refreshOverviewAction();
           try { await job; for (const note of notes) overviewSelected.delete(note.id); }
           catch { toast({ title: '메모를 정리하지 못했어요', ttl: 3500 }); }
           if (modalKind === 'board') renderBoard();
-        } }, '정리하기')),
-      mergeControls(total),
+        } }, '요점·일정 정리'),
       expiredAlarmControls(),
-      h('p', { id: 'overview-selection', class: 'overview-muted', role: 'status' }),
-      h('details', { class: 'overview-summary', open: $('.overview-summary')?.open || false },
-        h('summary', {}, '전체 요약'),
-        h('p', {class:'overview-muted'}, 'AI 요약 범위 · 전체 ' + total + '개 중 ' + Math.min(80,total) + '개 · 본문은 메모당 최대 600자'),
-        S.boardAI && !ai ? h('p', {role:'status'}, '메모가 바뀌어 요약 갱신이 필요해요.') : null,
-        ai ? h('p', { class: 'bsum-ai' }, ai.text) : [h('p', {}, ov.head), h('ul', {}, ov.lines.map((line) => h('li', {}, line)))],
-        h('button', { class: 'btn', type: 'button', disabled:boardSummaryBusy, onclick: (e) => aiBoardSummary(e.currentTarget) }, iel('sparkle', 14), boardSummaryBusy ? '요약하는 중…' : S.boardAI ? '다시 요약' : 'AI 요약'))),
+      h('p', { id: 'overview-selection', class: 'overview-muted', role: 'status' })),
   };
   const layout = S.settings.overviewLayout;
   const visible = layout.filter((card) => !card.hidden);
@@ -2905,6 +3029,10 @@ function renderBoard() {
   }
   renderOverviewNotes();
   grid.scrollTop = previousScroll;
+  if (editingQuick && quick.isConnected) {
+    quick.focus({ preventScroll: true });
+    quick.setSelectionRange(...caret);
+  }
   refreshOverviewAction();
   void refreshPetControls();
 }
@@ -3222,6 +3350,13 @@ function bindGlobal() {
     if (cmd === 'summon') toggleDock();
     else if (cmd === 'board') openBoard();
     else if (cmd === 'new') newNote();
+    else if (cmd === 'toggle-pet-mute') {
+      const st = S.settings;
+      if (st.petVolume) { st.previousPetVolume = st.petVolume; st.petVolume = 0; }
+      else st.petVolume = st.previousPetVolume || DEFAULTS.petVolume;
+      save(); api.applySettings({ petVolume: st.petVolume });
+      if (modalKind === 'settings') void openSettings();
+    }
     else if (cmd === 'recent-note') openRecentMemo();
     else if (cmd === 'pet-bookmarks') togglePetBookmarks(anchor);
     else if (cmd === 'assistant') toggleMenu();
@@ -3232,9 +3367,9 @@ function bindGlobal() {
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && (e.ctrlKey !== e.metaKey) && !e.shiftKey && !e.altKey &&
         !e.defaultPrevented && !e.isComposing && e.keyCode !== 229) {
-      if (!modalOpen && openId && e.target.closest?.('#sheet.open .basic-editor, #sheet.open .kw, #sheet.open .basic-note-caption')) {
+      if (!modalOpen && openId && e.target.closest?.('#sheet.open .body, #sheet.open .kw, #sheet.open .basic-note-caption')) {
         e.preventDefault();
-        if (!e.repeat) closeNote();
+        if (!e.repeat) newNote();
         return;
       }
     }
@@ -3276,7 +3411,7 @@ async function boot() {
   keys = await api.keyStatus().catch(() => keys);
   if (!Number.isInteger(S.settings.petVolume) || S.settings.petVolume < 0 || S.settings.petVolume > 100) S.settings.petVolume = DEFAULTS.petVolume;
   if (![56, 64, 72, 80, 88, 96, 112, 128].includes(S.settings.petSize)) S.settings.petSize = 72;
-  api.applySettings({ ...memoFeatureSettings(), petPasteHint: S.settings.petPasteHint, petGuides: S.settings.petGuides, petSize: S.settings.petSize, petVolume: S.settings.petVolume, launchAtLogin: S.settings.launchAtLogin, modeOverride: S.settings.modeOverride, proPreview: S.settings.proPreview });
+  api.applySettings({ ...fullscreenPreferences(), ...memoFeatureSettings(), petPasteHint: S.settings.petPasteHint, petGuides: S.settings.petGuides, petSize: S.settings.petSize, petVolume: S.settings.petVolume, launchAtLogin: S.settings.launchAtLogin, modeOverride: S.settings.modeOverride, proPreview: S.settings.proPreview });
   applyNoteFont();
   const today = new Date();
   document.documentElement.classList.toggle('memoring-holiday', today.getMonth() === 11 && [24, 25].includes(today.getDate()));
@@ -3293,7 +3428,7 @@ async function boot() {
   save();
   if (firstRun || info.args?.includes('--tutorial')) {
     openTutorial();
-    if (firstRun) $('#peekit-guide').addEventListener('close', welcomeFirstRun, { once:true });
+    if (firstRun) $('#peekit-guide').addEventListener('close', e => { if (e.target.returnValue !== 'write') welcomeFirstRun(); }, { once:true });
   }
   tick(); setInterval(tick, 5000);
   // 디버그/스크린샷용 훅

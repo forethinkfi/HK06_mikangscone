@@ -10,6 +10,7 @@ export class PetQuickMenu {
   private toyEnabled = false;
   private empty = false;
   private page = 0;
+  muted = false;
 
   constructor(private toggleToy: () => void, private focusEnabled: () => boolean, private toggleFocus: () => void) {
     this.panel.className = 'pet-quick-menu';
@@ -97,6 +98,7 @@ export class PetQuickMenu {
       button.setAttribute('aria-pressed', String(focused));
     }
     if (!this.empty) tile('note', '최근 메모 열기', () => this.dispatch({ kind: 'recent-note' }));
+    tile('sound', this.muted ? '효과음 켜기' : '효과음 끄기', () => this.dispatch({ kind: 'toggle-pet-mute' }));
     if (this.hasToy) tile('fish', this.toyEnabled ? '낚시대 넣기' : '낚시대 꺼내기', () => { this.close(); this.toggleToy(); });
     tile('cat', this.empty ? '캐릭터 추가' : '캐릭터 변경', () => { void this.showSpecies(); });
     tile('hide', '펫 숨기기', () => this.dispatch({ kind: 'hide' }));

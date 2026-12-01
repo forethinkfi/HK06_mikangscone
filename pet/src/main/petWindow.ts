@@ -8,6 +8,9 @@ const RENDERER_HTML_PATH = path.join(__dirname, '../renderer/index.html');
 export class PetWindowManager {
   private window: BrowserWindow | null = null;
 
+  private requestedVisible = false;
+  private foregroundSuppressed = false;
+
   private macWindow?: { pin(handle: Buffer): void; fileDragActive(): boolean };
 
   fileDragActive(): boolean | undefined {
@@ -88,13 +91,25 @@ export class PetWindowManager {
   }
 
   setVisibility(visible: boolean): void {
+    this.requestedVisible = visible;
+    this.syncVisibility();
+  }
+
+  setForegroundSuppressed(active: boolean): void {
+    this.foregroundSuppressed = active;
+    this.syncVisibility();
+  }
+
+  private syncVisibility(): void {
     const window = this.window;
     if (!window || window.isDestroyed()) return;
+    const visible = this.requestedVisible && !this.foregroundSuppressed;
+    if (visible === window.isVisible()) return;
     if (visible) window.showInactive();
     else window.hide();
   }
 
   isVisible(): boolean {
-    return !!this.window && !this.window.isDestroyed() && this.window.isVisible();
+    return !!this.window && !this.window.isDestroyed() && this.requestedVisible;
   }
 }

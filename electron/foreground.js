@@ -7,6 +7,15 @@ const { spawn, execFile } = require('child_process');
 
 const BROWSERS = /^(chrome|google chrome|msedge|microsoft edge|firefox|whale|naver whale|brave|brave browser|opera|vivaldi|safari|arc|iexplore|chromium|zen|orion)$/i;
 
+const VIDEO_PLAYERS = /^(vlc|mpv(?:net)?|mpc-(?:hc|be)(?:64)?|PotPlayer(?:Mini)?(?:64)?|GOM(?:64)?|wmplayer|Microsoft\.Media\.Player|Video\.UI)$/i;
+
+function isGameWindow(name, windowClass, executable, exclusive) {
+  if (BROWSERS.test(name) || VIDEO_PLAYERS.test(name)) return false;
+  return exclusive || /^(UnityWndClass|UnrealWindow|Valve001|SDL_app_Game)$/i.test(windowClass)
+    || /[\\/](?:steamapps[\\/]common|XboxGames)[\\/]/i.test(executable)
+    || /^(?:League of Legends|VALORANT-Win64-Shipping|Overwatch|RobloxPlayerBeta|FortniteClient-Win64-Shipping|cs2)$/i.test(name);
+}
+
 const PS_SCRIPT = `
 $ErrorActionPreference='SilentlyContinue'
 [Console]::OutputEncoding=[System.Text.Encoding]::UTF8
@@ -18,6 +27,19 @@ public static class MkFg {
     return GetAsyncKeyState(1)<0 || GetAsyncKeyState(2)<0 || GetAsyncKeyState(4)<0 ||
            GetAsyncKeyState(5)<0 || GetAsyncKeyState(6)<0;
   }
+  [StructLayout(LayoutKind.Sequential)] struct Rect { public int left, top, right, bottom; }
+  [StructLayout(LayoutKind.Sequential)] struct MonitorInfo { public int size; public Rect bounds, work; public int flags; }
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd, out Rect rect);
+  [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
+  public static bool Fullscreen(IntPtr hwnd) {
+    Rect r; var m = new MonitorInfo(); m.size = Marshal.SizeOf(typeof(MonitorInfo));
+    if (hwnd == IntPtr.Zero || !GetWindowRect(hwnd, out r) || !GetMonitorInfo(MonitorFromWindow(hwnd, 2), ref m)) return false;
+    return Math.Abs(r.left-m.bounds.left)<=1 && Math.Abs(r.top-m.bounds.top)<=1 &&
+           Math.Abs(r.right-m.bounds.right)<=1 && Math.Abs(r.bottom-m.bounds.bottom)<=1;
+  }
+  [DllImport("shell32.dll")] static extern int SHQueryUserNotificationState(out int state);
+  public static bool ExclusiveGame() { int state; return SHQueryUserNotificationState(out state) == 0 && state == 3; }
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder s, int n);
@@ -34,8 +56,8 @@ while($true){
   $nextForeground=$clock.ElapsedMilliseconds+500
   $h=[MkFg]::GetForegroundWindow(); $p=[uint32]0; [void][MkFg]::GetWindowThreadProcessId($h,[ref]$p)
   $sb=New-Object System.Text.StringBuilder 256; [void][MkFg]::GetClassName($h,$sb,256)
-  $n=''; try{ $n=(Get-Process -Id $p).ProcessName }catch{}
-  $line="$p|$n|$($sb.ToString())"
+  $n=''; $exe=''; try{ $proc=Get-Process -Id $p; $n=$proc.ProcessName; $exe=$proc.Path }catch{}
+  $line="$p|$n|$($sb.ToString())|$exe|$([int][MkFg]::ExclusiveGame())|$([int][MkFg]::Fullscreen($h))"
   if($line -ne $last){ [Console]::Out.WriteLine($line); [Console]::Out.Flush(); $last=$line }
   Start-Sleep -Milliseconds 30
 }`;
@@ -62,7 +84,7 @@ function writeScript(folder = require('electron').app.getPath('userData')) {
 function watchForeground(onChange, ownPids, onMouseDown) {
   let last = '', stopped = false, child = null, timer = null;
   const emit = (info) => {
-    const sig = info.kind + '|' + info.name;
+    const sig = info.kind + '|' + info.name + '|' + !!info.game + '|' + !!info.fullscreen;
     if (sig !== last) { last = sig; onChange(info); }
   };
 
@@ -85,12 +107,12 @@ function watchForeground(onChange, ownPids, onMouseDown) {
         while ((i = buf.indexOf('\n')) >= 0) {
           const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
           if (line.startsWith('mouse|')) { onMouseDown?.(line === 'mouse|1'); continue; }
-          const [pid, name = '', cls = ''] = line.split('|');
+          const [pid, name = '', cls = '', exe = '', exclusive = '0', fullscreen = '0'] = line.split('|');
           if (ownPids().includes(+pid)) emit({ kind: 'self', name, browser: false });
           else if (/^(Progman|WorkerW)$/.test(cls)) emit({ kind: 'desktop', name: 'Desktop', browser: false });
           else if (/^(Shell_TrayWnd|Shell_SecondaryTrayWnd|NotifyIconOverflowWindow|TopLevelWindowForOverflowXamlIsland|Windows\.UI\.Core\.CoreWindow)$/.test(cls)) { /* 작업표시줄·시작메뉴: 상태 유지 */ }
           else if (!+pid) emit({ kind: 'desktop', name: 'Desktop', browser: false });
-          else emit({ kind: 'app', name, browser: BROWSERS.test(name) });
+          else emit({ kind: 'app', name, browser: BROWSERS.test(name), game: isGameWindow(name, cls, exe, exclusive === '1'), fullscreen: fullscreen === '1', videoPlayer: VIDEO_PLAYERS.test(name) });
         }
       });
       // 정책 때문에 바로 끝나는 경우 끝없이 다시 띄우지 않도록 실패할수록 간격을 늘린다.
@@ -127,4 +149,4 @@ function watchForeground(onChange, ownPids, onMouseDown) {
   return () => { stopped = true; if (child) child.kill(); clearTimeout(timer); };
 }
 
-module.exports = { watchForeground, writeScript, PS_SCRIPT };
+module.exports = { isGameWindow, watchForeground, writeScript, PS_SCRIPT };
