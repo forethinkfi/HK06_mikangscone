@@ -118,12 +118,12 @@ PeeKit 사용 데이터를 GA4 + GTM으로 모아서 **어디서 사용자가 �
 | 무엇 | GTM 트리거 | GA4 이벤트 | 알 수 있는 것 |
 | --- | --- | --- | --- |
 | 스크롤 깊이 | 스크롤 깊이 (세로 25·50·75·90%) | `scroll_depth` (percent) | 안내 글을 어디까지 읽는지 |
-| 웹 미리보기 클릭 | 클릭 - 링크만, 링크 URL에 `preview.html` 포함 | `preview_open` | 설치 전에 먼저 써 보고 싶은 사람 비율 |
+| 웹 미리보기 클릭 | 맞춤 이벤트 `preview_open` (페이지가 보냄) | `preview_open` | 설치 전에 먼저 써 보고 싶은 사람 비율 |
 | 설치 경고 안내 클릭 | 클릭 - 링크만, URL에 `support.apple.com` 포함 | `install_help_click` | Mac 설치 경고에서 막히는 사람 수 |
 | 머문 시간 | 타이머 (30초, 1회) | `engaged_30s` | 그냥 나가는 방문과 읽는 방문 구분 |
 | 유입 채널 | 링크에 UTM 붙이기 (`?utm_source=blog&utm_medium=post`) | 자동 수집 | 블로그·인스타·발표 QR 중 어디서 많이 오는지 |
 
-> ⚠️ 지금 다운로드 페이지의 "웹 미리보기" 링크에도 `data-os="web"`이 붙어 있어서 `peekit_download`(os=web)로 함께 집계된다. 다운로드 수를 볼 때는 **`os`가 `web`이 아닌 것만** 보거나, 페이지 코드를 고쳐 미리보기는 `preview_open`으로 따로 보낸다.
+> 다운로드 페이지는 웹 미리보기 링크를 누르면 `preview_open`을 dataLayer로 보낸다(다운로드 수와 분리됨). GTM에서 맞춤 이벤트 트리거 `CE - preview_open` + GA4 이벤트 태그 `preview_open`을 만들면 바로 집계된다. 분리 전에 쌓인 데이터는 `peekit_download`에서 `os = web`을 빼고 본다.
 
 ### 5-2. GTM으로 A/B 테스트 (H6)
 
@@ -163,7 +163,7 @@ GA4 탐색(또는 Looker Studio)에 한 화면으로 만들어 매주 같은 요
 | `electron/usage-service.json`에 사용 통계 서버 주소 넣기, 서버에 `GA4_MEASUREMENT_ID`·`GA4_API_SECRET` 등록 | 서버 담당 | 지금은 주소가 비어 있어 앱 이벤트가 전송되지 않음 |
 | 첫 실행 때 "사용 통계 공유" 동의 묻기 | 팀 결정 | 기본 꺼짐이라 표본이 거의 안 모임 |
 | 앱 이벤트에 OS 값 추가 (`desktop_app_open`의 `os`) | 개발 | H5 (OS별 설치 전환) 확인 |
-| 다운로드 페이지 미리보기 링크를 `preview_open`으로 분리 | 개발 | 다운로드 수가 부풀려지지 않게 |
+| GTM에 `CE - preview_open` 트리거와 GA4 이벤트 태그 추가 후 게시 | GTM 관리자 | 페이지는 이미 `preview_open`을 보냄 |
 | GA4 맞춤 측정기준 등록: `os`, `kind`, `alarm_kind`, `sticker_type`, `character`, `step` | GA4 관리자 | 등록 전 데이터는 소급 안 됨 |
 
 ---
