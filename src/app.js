@@ -186,6 +186,7 @@ const DEFAULTS = {
 let S = null, saveT = 0;
 let saveWarned = false, revision = 0, persisted = 0, storageBlocked = false;
 function save() {
+  questCheck();
   if (storageBlocked) return;
   const current = ++revision;
   clearTimeout(saveT);
@@ -280,7 +281,7 @@ function applyMode() {
 }
 
 /* ─────────── 클릭 통과 판정 ─────────── */
-const HIT = '.shelf-list,.shelf-more,#bookmark-pet,.tab,.subs,.sheet.open,.bubble,.peek.open,.toast,.modal';
+const HIT = '#peekit-quest,.shelf-list,.shelf-more,#bookmark-pet,.tab,.subs,.sheet.open,.bubble,.peek.open,.toast,.modal';
 function setInter(on) { if (on !== interactive) { interactive = on; api.setInteractive(on); } }
 let memoPointer = null;
 let memoNativeDrag = false;
@@ -1347,6 +1348,94 @@ function openTutorial() {
   show(0); updateHit(); api.focus();
 }
 
+/* ─────────── 체험 튜토리얼 ───────────
+   그림을 넘겨 보는 사용법과 달리, 실제 기능을 직접 해 보면 단계가 체크된다.
+   진행 상태는 S.tutorial에 저장되어 다시 켜도 이어서 할 수 있다.
+   메인 프로세스의 사용 통계(동의한 경우)가 S.tutorial 변화를 tutorial_* 이벤트로 보낸다. */
+const QUEST_STEPS = [
+  { id: 'memo', title: '첫 메모 쓰기', how: () => `새 메모에 아무 말이나 적고 ${modKey()}+Enter(또는 접기 버튼)로 책갈피에 접어 보세요.`,
+    act: ['새 메모 열기', () => newNote(true)] },
+  { id: 'alarm', title: '날짜를 쓰면 알람이 돼요', how: () => '메모에 "내일 오후 3시 팀 회의"처럼 날짜와 시간을 적고 접으면 알람이 자동으로 잡혀요.',
+    act: ['예시 문장으로 해 보기', () => questExampleNote('내일 오후 3시 팀 회의')] },
+  { id: 'sticker', title: '스티커 붙이기', how: () => '메모의 스티커 버튼을 눌러 하나를 골라 붙여 보세요. 기본 메모는 위쪽 ⋯를 누르면 스티커 버튼이 나와요.',
+    act: ['스티커 붙일 메모 열기', () => {
+      const n = [...S.notes].sort((a, b) => (b.viewedAt || 0) - (a.viewedAt || 0))[0];
+      if (n) openNote(n.id); else newNote(false);
+      // 기본 메모는 상세 메뉴 안에 스티커 버튼이 있어서 미리 펼쳐 둔다.
+      setTimeout(() => { $('#sheet .basic-icon[aria-label="메모 상세"][aria-expanded="false"]')?.click(); $('#sheet button[aria-haspopup="menu"]')?.focus(); }, 120);
+    }] },
+  { id: 'character', title: '캐릭터 바꾸기', how: () => '설정의 AI 비서 · 데스크톱 펫에서 다른 캐릭터를 골라 보세요. 펫과 테마가 함께 바뀌어요.',
+    act: ['캐릭터 고르러 가기', () => openSettings()] },
+  { id: 'find', title: '전체보기에서 한눈에 보기', how: () => '전체보기를 열면 날짜별 일정과 메모 검색, AI 정리를 한곳에서 볼 수 있어요.',
+    act: ['전체보기 열기', () => openBoard()] },
+];
+const modKey = () => (info.platform === 'darwin' ? '⌘' : 'Ctrl');
+const questCounts = () => ({
+  alarms: S.notes.reduce((sum, n) => sum + n.events.filter((e) => e.alarm).length, 0),
+  stickers: S.notes.reduce((sum, n) => sum + n.stickers.length, 0),
+});
+const questActive = () => !!(S?.tutorial?.startedAt && !S.tutorial.completedAt && !S.tutorial.skippedAt);
+function startQuest() {
+  S.tutorial = { startedAt: Date.now(), base: { ...questCounts(), character: S.settings.character }, done: {}, collapsed: false };
+  save(); renderQuest();
+}
+function questExampleNote(text) {
+  const n = newNote(false);
+  n.text = text; save(); renderCard(n);
+  setTimeout(() => { const t = $('#sheet .body'); t && t.focus(); }, 80);
+}
+function questMark(id) {
+  if (!questActive() || S.tutorial.done[id]) return;
+  S.tutorial.done[id] = Date.now();
+  const left = QUEST_STEPS.filter((s) => !S.tutorial.done[s.id]);
+  if (!left.length) {
+    S.tutorial.completedAt = Date.now();
+    say('기능 체험을 모두 마쳤어요! 이제 PeeKit을 마음껏 써 보세요.', { ttl: 7000 });
+  } else {
+    say(`잘했어요! 다음은 "${left[0].title}"예요.`, { ttl: 4500 });
+  }
+  save(); renderQuest();
+}
+function questCheck() {
+  if (!questActive()) return;
+  const { base, startedAt } = S.tutorial, now = questCounts();
+  if (S.notes.some((n) => n.createdAt >= startedAt && n.id !== openId && (n.text.trim() || n.title.trim()))) questMark('memo');
+  if (now.alarms > base.alarms) questMark('alarm');
+  if (now.stickers > base.stickers) questMark('sticker');
+  if (S.settings.character !== base.character) questMark('character');
+}
+function renderQuest() {
+  $('#peekit-quest')?.remove();
+  const t = S?.tutorial;
+  if (!t?.startedAt || t.skippedAt || (t.completedAt && Date.now() - t.completedAt > 8000)) { updateHit(); return; }
+  const doneCount = QUEST_STEPS.filter((s) => t.done[s.id]).length;
+  const current = QUEST_STEPS.find((s) => !t.done[s.id]);
+  const side = S.settings.side === 'left' ? 'right' : 'left';
+  const toggle = (collapsed) => { t.collapsed = collapsed; save(); renderQuest(); };
+  if (t.collapsed && current) {
+    document.body.append(h('button', { id: 'peekit-quest', class: 'quest quest-pill ' + side, type: 'button', onclick: () => toggle(false) },
+      `기능 체험 ${doneCount} / ${QUEST_STEPS.length}`));
+    updateHit(); return;
+  }
+  const card = h('section', { id: 'peekit-quest', class: 'quest ' + side, 'aria-label': 'PeeKit 기능 체험' },
+    h('header', {},
+      h('strong', {}, current ? '직접 해 보는 PeeKit' : '체험 완료!'),
+      h('small', {}, `${doneCount} / ${QUEST_STEPS.length}`)),
+    h('div', { class: 'quest-bar', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': QUEST_STEPS.length, 'aria-valuenow': doneCount },
+      h('span', { style: `width:${(doneCount / QUEST_STEPS.length) * 100}%` })),
+    h('ol', {}, QUEST_STEPS.map((s) => h('li', { class: t.done[s.id] ? 'done' : s === current ? 'now' : '' },
+      h('span', { class: 'quest-check', 'aria-hidden': 'true' }, t.done[s.id] ? '✓' : ''), s.title,
+      t.done[s.id] ? h('span', { class: 'sr-only' }, ' (완료)') : null))),
+    current ? h('p', { class: 'quest-how' }, current.how()) : h('p', { class: 'quest-how' }, '모든 기능을 써 봤어요. 이 창은 곧 사라져요.'),
+    current ? h('footer', {},
+      h('button', { class: 'btn primary', type: 'button', onclick: current.act[1] }, current.act[0]),
+      h('button', { class: 'btn', type: 'button', onclick: () => toggle(true) }, '접어 두기'),
+      h('button', { class: 'btn quest-skip', type: 'button', onclick: () => { t.skippedAt = Date.now(); t.skippedStep = current.id; save(); renderQuest(); } }, '그만하기')) : null);
+  document.body.append(card);
+  if (!current) setTimeout(renderQuest, 8200);
+  updateHit();
+}
+
 /* 처음 실행: 펫이 사용법을 한 번 말해 준다. */
 function welcomeFirstRun() {
   const speaker = activePetId || petIdFor(S.settings.character) || S.settings.character;
@@ -2031,6 +2120,7 @@ async function openSettings() {
     const panel = h('div', { class: 'panel settings-panel', role: 'dialog', 'aria-label': '설정' },
       h('header', { class: 'settings-head' }, h('h3', {}, '설정'), h('button', { class: 'btn', type: 'button', disabled: characterBusy, onclick: confirmReset }, '기본값으로'), h('button', { class: 'btn icon', type: 'button', 'aria-label': '닫기', onclick: returnToDashboard, html: ico('x', 16) })),
       h('button', { class:'btn', type:'button', onclick:openTutorial }, 'PeeKit 사용법'),
+      h('button', { class:'btn', type:'button', onclick:() => { closeSettings(); startQuest(); } }, '기능 직접 체험하기'),
       h('h4', {}, 'AI 비서 · 데스크톱 펫'),
       h('div', { class: 'chars' },
         C.ORDER.map((id) => h('button', { type: 'button', disabled: characterBusy, 'aria-pressed': String(st.character === id), onclick: () => chooseCharacter(id) },
@@ -2321,6 +2411,7 @@ function openBoard(filter, date = new Date()) {
   placeBookmarkPet();
   updateHit();
   $('.overview-close')?.focus({ preventScroll: true });
+  questMark('find');
 }
 function closeBoard(destination) {
   expiredSelection.clear();
@@ -3219,10 +3310,10 @@ async function boot() {
     if (state?.present && species && activePetId !== species) await refreshPetControls('show', species);
   }
   save();
-  if (firstRun || info.args?.includes('--tutorial')) {
-    openTutorial();
-    if (firstRun) $('#peekit-guide').addEventListener('close', welcomeFirstRun, { once:true });
-  }
+  // 처음 실행이면 그림 설명 대신 직접 해 보는 체험 튜토리얼을 연다. --guide로 예전 그림 설명을 볼 수 있다.
+  if (info.args?.includes('--guide')) openTutorial();
+  else if (firstRun || info.args?.includes('--tutorial')) { startQuest(); if (firstRun) welcomeFirstRun(); }
+  else renderQuest();
   tick(); setInterval(tick, 5000);
   // 디버그/스크린샷용 훅
   window.__mk = { selectCharacter, paperOf, S: () => S, openNote, newNote, toggleDock, openPeek, openSettings, toggleAgenda, say, closeAll, askAssistant, setMood, applyMode, openBoard, closeBoard, toggleSection, toggleMenu, setCtx: (c) => { ctx = c; applyMode(); } };

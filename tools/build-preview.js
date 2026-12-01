@@ -242,6 +242,7 @@ body{overflow:hidden}
 .edgehint.l{left:0;border-right:2px dashed rgba(255,255,255,.55)}
 .edgehint.r{right:0;border-left:2px dashed rgba(255,255,255,.55)}
 .edgehint span{writing-mode:vertical-rl;font:11px 'Gowun Dodum',sans-serif;color:#fff;background:rgba(40,46,58,.55);padding:8px 2px;border-radius:6px;letter-spacing:2px}
+body:has(#peekit-quest:not(.quest-pill)) .guide{display:none}
 .guide{position:absolute;left:14px;bottom:14px;width:min(380px,calc(100% - 140px));padding:12px 14px;border-radius:14px;background:rgba(32,38,48,.88);color:#f4f1ea;font-size:12.5px;line-height:1.5;box-shadow:0 10px 24px rgba(0,0,0,.3);backdrop-filter:blur(8px);z-index:5}
 .guide .gh2{display:flex;align-items:center;justify-content:space-between;margin-bottom:4px}
 .guide .gh2 b{font:400 15px 'Jua',sans-serif}
